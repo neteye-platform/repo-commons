@@ -40,6 +40,8 @@
 #     API, and a backport pull request is created.
 #   - The backport pull request keeps the source title (already a conventional
 #     commit message) and targets the source pull request in its body.
+#   - The backport pull request gets the labels the source pull request had
+#     when it was merged. Labels that contain a comma are skipped.
 #   - When applying the changes conflicts, a draft pull request is created so a
 #     human can resolve it, and a comment is posted on the source pull request
 #     with a link to the backport.
@@ -77,6 +79,7 @@ jobs:
     outputs:
       target_list: ${{ steps.targets.outputs.target_list }}
       pr_title: ${{ steps.targets.outputs.pr_title }}
+      pr_labels: ${{ steps.targets.outputs.pr_labels }}
     steps:
       - name: Generate GitHub App token
         id: generate-token
@@ -127,9 +130,7 @@ jobs:
             fail "PR #$PR_NUMBER is not merged; backporting requires a merged pull request."
           fi
 
-          # A merged PR is frozen, so only a merge after the command means the
-          # content could have moved. updatedAt is unusable: the command
-          # comment itself bumps it.
+          # Not updatedAt: the command comment itself bumps it.
           merged_at="$(gh pr view "$PR_NUMBER" --json mergedAt --jq '.mergedAt')"
           if [[ "$(date -d "$merged_at" +%s)" -gt "$(date -d "$COMMENT_AT" +%s)" ]]; then
             fail "PR #$PR_NUMBER was merged after the backport command; refusing to backport a moving target. Comment the command again."
@@ -187,6 +188,18 @@ jobs:
           # title (an existing conventional-commit message) for the new commits.
           target_list="$(printf '%s\n' "${targets[@]}" | jq -R . | jq -sc .)"
           pr_title="$(gh pr view "$PR_NUMBER" --json title --jq '.title')"
+
+          # Labels at merge time: replay label events up to "merged" (events are in creation order).
+          # Skip labels with commas: create-pull-request splits on them.
+          pr_labels="$(
+            gh api --paginate --slurp "/repos/$GH_REPO/issues/$PR_NUMBER/events?per_page=100" \
+              | jq -r '
+                  [.[][]] | .[:(map(.event) | index("merged"))]
+                  | reduce (.[] | select(.event == "labeled" or .event == "unlabeled"))
+                      as $e ({}; .[$e.label.name] = ($e.event == "labeled"))
+                  | to_entries[] | select(.value and (.key | contains(",") | not)) | .key'
+          )"
+
           delimiter="$(openssl rand -hex 16)"
           {
             echo "target_list<<$delimiter"
@@ -195,8 +208,11 @@ jobs:
             echo "pr_title<<$delimiter"
             printf '%s\n' "$pr_title"
             echo "$delimiter"
+            echo "pr_labels<<$delimiter"
+            printf '%s\n' "$pr_labels"
+            echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
-          echo "PR: #$PR_NUMBER | title: $pr_title | targets: ${targets[*]}"
+          echo "PR: #$PR_NUMBER | title: $pr_title | labels: ${pr_labels//$'\n'/, } | targets: ${targets[*]}"
 
   backport:
     name: Backport to ${{ matrix.target }}
@@ -279,6 +295,7 @@ jobs:
           branch: backport-${{ github.event.issue.number }}-to-${{ matrix.target }}
           base: ${{ matrix.target }}
           title: ${{ needs.determine-targets.outputs.pr_title }}
+          labels: ${{ needs.determine-targets.outputs.pr_labels }}
           body: |
             Backport of #${{ github.event.issue.number }} to `${{ matrix.target }}`.
           draft: ${{ steps.apply.outputs.draft }}
