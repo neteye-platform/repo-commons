@@ -23,6 +23,10 @@ permissions:
   security-events: write
   actions: read
 
+# The action drops a severity input equal to its default, so a caller trivy.yaml could override it.
+env:
+  TRIVY_SEVERITY: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+
 jobs:
   trivy-fs-scan:
     name: Trivy FS Scan
@@ -41,7 +45,6 @@ jobs:
         with:
           scan-type: "fs"
           scan-ref: "."
-          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
           limit-severities-for-sarif: true
           exit-code: "0"
           format: "sarif"
@@ -52,7 +55,6 @@ jobs:
         with:
           scan-type: "fs"
           scan-ref: "."
-          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
           ignore-unfixed: true
           exit-code: "1"
           format: "table"
@@ -94,7 +96,6 @@ jobs:
         with:
           scan-type: "config"
           scan-ref: "."
-          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
           limit-severities-for-sarif: true
           exit-code: "0"
           hide-progress: true
@@ -106,7 +107,6 @@ jobs:
         with:
           scan-type: "config"
           scan-ref: "."
-          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
           exit-code: "1"
           hide-progress: true
           format: "table"
