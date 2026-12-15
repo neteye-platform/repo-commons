@@ -105,7 +105,7 @@ jobs:
         id: init
         env:
           CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode == 'manual' && 'autobuild' || matrix.build-mode }}
@@ -167,14 +167,14 @@ jobs:
       - name: CodeQL Analyze
         if: steps.source-check.outputs.has-source == 'true'
         id: analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
           upload: never
 
       - name: Upload CodeQL SARIF file for GitHub Advanced Security Dashboard
         if: steps.source-check.outputs.has-source == 'true'
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
           sarif_file: ${{ steps.analyze.outputs.sarif-output }}
