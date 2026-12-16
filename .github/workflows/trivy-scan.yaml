@@ -34,6 +34,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # NOTE: Run Trivy scan twice to generate both SARIF and txt reports, as the action
       # currently does not support generating multiple formats in a single run.
@@ -85,6 +87,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # NOTE: Run Trivy scan twice to generate both SARIF and txt reports, as the action
       # currently does not support generating multiple formats in a single run.
