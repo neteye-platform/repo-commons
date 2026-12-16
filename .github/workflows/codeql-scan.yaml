@@ -1,9 +1,9 @@
 # Reusable workflow: detect CodeQL-supported languages and run static security
 # analysis in parallel, uploading the SARIF reports to the GitHub Advanced
-# Security dashboard and the text logs as artifacts. The scan fails on any
-# non-suppressed CodeQL alert, regardless of severity; in-source suppressions
-# are respected. Diff-informed analysis is disabled so pull requests run a full
-# CodeQL analysis and report all findings.
+# Security dashboard. The scan fails on any non-suppressed CodeQL alert,
+# regardless of severity, and lists the alerts in the job log; in-source
+# suppressions are respected. Diff-informed analysis is disabled so pull
+# requests run a full CodeQL analysis and report all findings.
 #
 # If .github/codeql/codeql-config.yml exists in the calling repository,
 # it is automatically used as the CodeQL configuration file. Languages with
@@ -182,62 +182,40 @@ jobs:
           sarif_file: ${{ steps.analyze.outputs.sarif-output }}
         continue-on-error: true
 
-      - name: Generate CodeQL txt report
-        id: report
+      - name: Check CodeQL alerts
         if: steps.source-check.outputs.has-source == 'true'
         shell: bash
         env:
           SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+          LANGUAGE: ${{ matrix.language }}
         run: |
           set -euo pipefail
 
-          REPORT="codeql_${{ matrix.language }}.txt"
-
-          jq -r '
+          ALERTS="$(jq -r '
               .runs[] as $run
               | ($run.tool.driver.rules // []) as $rules
               | $run.results // []
               | .[]
               | select(any(.suppressions[]?; .kind == "inSource") | not)
-              | [
-                  (.rule.index // .ruleIndex) as $i
+              | ((.rule.index // .ruleIndex) as $i
                   | if $i == null then (.ruleId // "unknown")
-                    else ($rules[$i].id // .ruleId // "unknown") end,
-                  (.locations[0].physicalLocation.artifactLocation.uri // "unknown"),
-                  (.locations[0].physicalLocation.region.startLine // 0 | tostring),
-                  (.message.text // "" | gsub("\n"; " "))
-              ]
-              | join(" | ")
-          ' "$SARIF_DIR"/*.sarif >"$REPORT"
+                    else ($rules[$i].id // .ruleId // "unknown") end) as $rule
+              | .locations[0].physicalLocation as $loc
+              | "\($loc.artifactLocation.uri // "unknown"):\($loc.region.startLine // 0): [\($rule)] \(.message.text // "" | gsub("\n"; " "))"
+          ' "$SARIF_DIR"/*.sarif)"
 
-          cat "$REPORT"
-
-          # The report contains one line per non-suppressed alert.
-          ALERTS="$(wc -l <"$REPORT" | tr -d '[:space:]')"
-          echo "alerts=$ALERTS" >>"$GITHUB_OUTPUT"
-
-      - name: Upload CodeQL txt file as artifact
-        if: steps.source-check.outputs.has-source == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: codeql_${{ matrix.language }}.txt
-          archive: false
-          retention-days: 7
-
-      - name: Fail on CodeQL alerts
-        if: steps.source-check.outputs.has-source == 'true'
-        shell: bash
-        env:
-          ALERTS: ${{ steps.report.outputs.alerts }}
-        run: |
-          set -euo pipefail
-
-          if [[ "$ALERTS" -gt 0 ]]; then
-              echo "::error::CodeQL found ${ALERTS} alert(s) for language '${{ matrix.language }}'"
-              exit 1
+          if [[ -z "$ALERTS" ]]; then
+              echo "CodeQL found no alerts for language '$LANGUAGE'"
+              exit 0
           fi
 
-          echo "CodeQL found no alerts for language '${{ matrix.language }}'"
+          echo "::error::CodeQL found $(wc -l <<<"$ALERTS" | tr -d '[:space:]') alert(s) for language '$LANGUAGE':"
+
+          STOP_TOKEN="stop-$RANDOM$RANDOM$RANDOM$RANDOM"
+          echo "::stop-commands::$STOP_TOKEN"
+          echo "$ALERTS"
+          echo "::$STOP_TOKEN::"
+          exit 1
 
   codeql-scan-status:
     name: CodeQL Scan
