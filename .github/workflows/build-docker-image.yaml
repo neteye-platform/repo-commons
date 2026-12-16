@@ -59,6 +59,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -73,7 +75,10 @@ jobs:
       # Tag `latest` only on the highest stable version.
       - name: Determine latest flavor
         id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh auth setup-git
           tags="$(git ls-remote --tags --refs --sort=-v:refname origin)"
           highest="$(grep -oE 'refs/tags/v?[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" | head -n 1)"
           echo "flavor=$([ "$GITHUB_REF" = "$highest" ] && echo auto || echo false)" >> "$GITHUB_OUTPUT"
