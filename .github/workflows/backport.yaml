@@ -52,7 +52,7 @@
 #   applies its merge commit via git operations. Requires write access and that
 #   the pull request was already merged when the command was posted.
 #
-# Secrets: the workflow uses the NETEYE_APP_ID variable and the
+# Secrets: the workflow uses the NETEYE_APP_CLIENT_ID variable and the
 #   NETEYE_APP_PRIVATE_KEY secret of the neteye steward GitHub App.
 
 name: Backport
@@ -85,7 +85,7 @@ jobs:
         id: generate-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.NETEYE_APP_ID }}
+          client-id: ${{ vars.NETEYE_APP_CLIENT_ID }}
           private-key: ${{ secrets.NETEYE_APP_PRIVATE_KEY }}
           permission-contents: read
           permission-pull-requests: write
@@ -234,7 +234,7 @@ jobs:
         id: generate-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.NETEYE_APP_ID }}
+          client-id: ${{ vars.NETEYE_APP_CLIENT_ID }}
           private-key: ${{ secrets.NETEYE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write

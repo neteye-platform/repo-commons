@@ -47,8 +47,8 @@ it requires are described in the comment at the top of the workflow file.
 ### GitHub App token
 
 Workflows that act on the consuming repository (for example **Stale Check**)
-can authenticate as the **NetEye Steward** GitHub App using the `NETEYE_APP_ID`
-variable and the `NETEYE_APP_PRIVATE_KEY` secret.
+can authenticate as the **NetEye Steward** GitHub App using the
+`NETEYE_APP_CLIENT_ID` variable and the `NETEYE_APP_PRIVATE_KEY` secret.
 Consuming repositories must define those (and install the app) for those
 workflows to take action.
 
