@@ -1,6 +1,6 @@
-# Reusable workflow: run a Semgrep static analysis scan, upload the SARIF report
-# to the GitHub Advanced Security dashboard and the text log as an artifact. No
-# inputs.
+# Reusable workflow: run a Semgrep static analysis scan, list the findings in the
+# job log and upload the SARIF report to the GitHub Advanced Security dashboard.
+# No inputs.
 #
 # Trigger it from a topic workflow, e.g.:
 #
@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run Semgrep scan and generate reports
+      - name: Run Semgrep scan and generate SARIF report
         shell: bash
         env:
           SEMGREP_EXCLUDED_RULES: |
@@ -58,17 +58,8 @@ jobs:
           semgrep scan \
               --config auto \
               --error \
-              --text-output=semgrep.txt \
               --sarif-output=semgrep.sarif \
               "${EXCLUDE_RULE_ARGS[@]}"
-
-      - name: Upload Semgrep txt file as artifact
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: semgrep.txt
-          archive: false
-          retention-days: 7
 
       - name: Upload Semgrep SARIF file for GitHub Advanced Security Dashboard
         if: always()

@@ -1,6 +1,6 @@
 # Reusable workflow: run Trivy filesystem and infrastructure (config) scans,
-# uploading SARIF reports to the GitHub Advanced Security dashboard and the text
-# logs as artifacts. No inputs.
+# listing the findings in the job log and uploading SARIF reports to the GitHub
+# Advanced Security dashboard. No inputs.
 #
 # Trigger it from a topic workflow, e.g.:
 #
@@ -37,10 +37,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # NOTE: Run Trivy scan twice to generate both SARIF and txt reports, as the action
-      # currently does not support generating multiple formats in a single run.
-      # Do not fail on the first scan to ensure the second scan runs and generates the txt report,
-      # which is uploaded as an artifact for further analysis.
+      # NOTE: Run Trivy scan twice to generate both the SARIF report and the table in the log, as
+      # the action currently does not support generating multiple formats in a single run.
+      # Do not fail on the first scan to ensure the second scan runs and lists the findings.
       # Tracking issue: https://github.com/aquasecurity/trivy-action/issues/432
       - name: Run fs Trivy scan and generate SARIF report
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -52,7 +51,7 @@ jobs:
           format: "sarif"
           output: "trivy_fs.sarif"
 
-      - name: Run fs Trivy scan and generate txt report
+      - name: Run fs Trivy scan and list findings
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "fs"
@@ -60,7 +59,6 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: "table"
-          output: "trivy_fs.txt"
           skip-setup-trivy: true
 
       - name: Upload Trivy SARIF file for GitHub Advanced Security Dashboard
@@ -69,17 +67,6 @@ jobs:
         with:
           sarif_file: trivy_fs.sarif
         continue-on-error: true
-
-      - name: Upload Trivy txt file as artifact
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: trivy-fs
-          path: trivy_fs.txt
-          # NOTE: Currently GitHub open the file in the browser when using `archive: false`, but it is not readable.
-          # Tracking issue: https://github.com/actions/upload-artifact/issues/772
-          # archive: false
-          retention-days: 7
 
   trivy-config-scan:
     name: Trivy Config Scan
@@ -90,10 +77,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # NOTE: Run Trivy scan twice to generate both SARIF and txt reports, as the action
-      # currently does not support generating multiple formats in a single run.
-      # Do not fail on the first scan to ensure the second scan runs and generates the txt report,
-      # which is uploaded as an artifact for further analysis.
+      # NOTE: Run Trivy scan twice to generate both the SARIF report and the table in the log, as
+      # the action currently does not support generating multiple formats in a single run.
+      # Do not fail on the first scan to ensure the second scan runs and lists the findings.
       # Tracking issue: https://github.com/aquasecurity/trivy-action/issues/432
       - name: Run config Trivy scan and generate SARIF report
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -106,7 +92,7 @@ jobs:
           format: "sarif"
           output: "trivy_config.sarif"
 
-      - name: Run config Trivy scan and generate txt report
+      - name: Run config Trivy scan and list findings
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "config"
@@ -114,7 +100,6 @@ jobs:
           exit-code: "1"
           hide-progress: true
           format: "table"
-          output: "trivy_config.txt"
           skip-setup-trivy: true
 
       - name: Upload Trivy SARIF file for GitHub Advanced Security Dashboard
@@ -123,14 +108,3 @@ jobs:
         with:
           sarif_file: trivy_config.sarif
         continue-on-error: true
-
-      - name: Upload Trivy txt file as artifact
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: trivy-config
-          path: trivy_config.txt
-          # NOTE: Currently GitHub open the file in the browser when using `archive: false`, but it is not readable.
-          # Tracking issue: https://github.com/actions/upload-artifact/issues/772
-          # archive: false
-          retention-days: 7
