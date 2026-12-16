@@ -17,8 +17,8 @@
 #   template_repo: template repository to sync with, format owner/repo
 #                  (required).
 #
-# 'secrets: inherit' is required: the workflow uses the NETEYE_APP_ID variable
-#   and NETEYE_APP_PRIVATE_KEY secret of the NetEye Steward GitHub App.
+# 'secrets: inherit' is required: the workflow uses the NETEYE_APP_CLIENT_ID
+#   variable and NETEYE_APP_PRIVATE_KEY secret of the NetEye Steward GitHub App.
 #
 # Note: this replaces repository files with the template ones, so trigger it
 #   manually (workflow_dispatch) to avoid losing repository customizations.
@@ -45,7 +45,7 @@ jobs:
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: generate-token
         with:
-          app-id: ${{ vars.NETEYE_APP_ID }}
+          client-id: ${{ vars.NETEYE_APP_CLIENT_ID }}
           private-key: ${{ secrets.NETEYE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
