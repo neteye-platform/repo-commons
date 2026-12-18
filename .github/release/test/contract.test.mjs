@@ -23,7 +23,12 @@ describe("release-please contract", () => {
 
   it("still has the API that release.mjs uses", () => {
     assert.equal(typeof GitHub.create, "function");
-    assert.equal(typeof GitHub.prototype.getFileJson, "function");
+    for (const method of ["getFileJson", "getFileContentsOnBranch", "buildChangeSet"]) {
+      assert.equal(typeof GitHub.prototype[method], "function", method);
+    }
+    for (const error of ["FileNotFoundError", "DuplicateReleaseError"]) {
+      assert.equal(typeof Errors[error], "function", error);
+    }
     assert.equal(typeof Manifest.fromManifest, "function");
     const methods = ["buildReleases", "buildPullRequests", "createReleases", "createPullRequests", "maybeUpdateExistingPullRequest"];
     for (const method of methods) {
