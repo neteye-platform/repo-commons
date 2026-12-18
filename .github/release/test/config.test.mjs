@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { buildConfig, merge, readOverride, toManifestConfig, validate } from "../lib/config.mjs";
+import { loadConfig } from "../release.mjs";
+
+function repo(files = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "release-config-"));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  return dir;
+}
+
+describe("merge", () => {
+  it("merges objects, replaces lists and scalars, removes null keys", () => {
+    const base = { a: 1, list: [1, 2], nested: { x: 1, y: 2 }, gone: true };
+    const result = merge(base, { a: 2, list: [3], nested: { y: 3 }, gone: null });
+    assert.deepEqual(result, { a: 2, list: [3], nested: { x: 1, y: 3 } });
+    assert.deepEqual(base.nested, { x: 1, y: 2 });
+  });
+});
+
+describe("buildConfig", () => {
+  const defaults = {
+    config: { "release-type": "simple", versioning: "default", draft: false },
+    maintenance: { versioning: "always-bump-patch" },
+    detect: [
+      { file: "Cargo.toml", config: { "release-type": "rust" } },
+      { file: "package.json", config: { "release-type": "node" } },
+    ],
+  };
+
+  it("uses the first matching detect rule", () => {
+    const dir = repo({ "package.json": "{}", "Cargo.toml": "" });
+    assert.equal(buildConfig({ defaults, override: {}, repoDir: dir, maintenance: false })["release-type"], "rust");
+  });
+
+  it("falls back to the defaults when nothing matches", () => {
+    assert.equal(buildConfig({ defaults, override: {}, repoDir: repo(), maintenance: false })["release-type"], "simple");
+  });
+
+  it("applies the maintenance layers only on maintenance branches", () => {
+    const override = { config: { draft: true }, maintenance: { versioning: "always-bump-minor" } };
+    const main = buildConfig({ defaults, override, repoDir: repo(), maintenance: false });
+    const maint = buildConfig({ defaults, override, repoDir: repo(), maintenance: true });
+    assert.deepEqual([main.versioning, main.draft], ["default", true]);
+    assert.deepEqual([maint.versioning, maint.draft], ["always-bump-minor", true]);
+    assert.equal(buildConfig({ defaults, override: {}, repoDir: repo(), maintenance: true }).versioning, "always-bump-patch");
+  });
+
+  it("lets the repository override the detected release type", () => {
+    const override = { config: { "release-type": "simple" } };
+    const dir = repo({ "Cargo.toml": "" });
+    assert.equal(buildConfig({ defaults, override, repoDir: dir, maintenance: false })["release-type"], "simple");
+  });
+});
+
+describe("readOverride", () => {
+  it("returns nothing without the file", () => {
+    assert.deepEqual(readOverride(repo()), {});
+  });
+
+  it("reads the config and maintenance layers", () => {
+    const dir = repo({ ".github/release-please.yaml": "config:\n  draft: true\nmaintenance:\n  draft: false\n" });
+    assert.deepEqual(readOverride(dir), { config: { draft: true }, maintenance: { draft: false } });
+  });
+
+  it("rejects unknown top-level keys", () => {
+    const dir = repo({ ".github/release-please.yaml": "draft: true\n" });
+    assert.throws(() => readOverride(dir), /unknown keys draft/);
+  });
+});
+
+describe("validate", () => {
+  const schema = {
+    properties: {
+      draft: { type: "boolean" },
+      "release-as": { description: "[DEPRECATED] Use a Release-As commit." },
+      "release-type": {},
+    },
+  };
+
+  it("accepts known options and values", () => {
+    assert.doesNotThrow(() => validate({ draft: true, "release-type": "rust" }, schema, { "release-type": ["rust"] }));
+  });
+
+  it("rejects unknown, deprecated and package options", () => {
+    assert.throws(() => validate({ drafts: true }, schema), /unknown option "drafts"/);
+    assert.throws(() => validate({ "release-as": "1.0.0" }, schema), /deprecated option "release-as"/);
+    assert.throws(() => validate({ packages: {} }, schema), /unknown option "packages"/);
+  });
+
+  it("rejects values the installed release-please does not offer", () => {
+    assert.throws(() => validate({ "release-type": "cobol" }, schema, { "release-type": ["rust"] }), /invalid value/);
+  });
+});
+
+describe("defaults.yaml", () => {
+  it("is valid for the installed release-please on every branch and detected type", () => {
+    for (const file of [undefined, ".claude-plugin/plugin.json", "galaxy.yml", "Cargo.toml", "pom.xml", "go.mod"]) {
+      const dir = repo(file ? { [file]: "" } : {});
+      for (const maintenance of [false, true]) {
+        assert.doesNotThrow(() => loadConfig({ repoDir: dir, maintenance }), `${file} maintenance=${maintenance}`);
+      }
+    }
+  });
+
+  it("releases maintenance branches with patch versions only", () => {
+    assert.equal(loadConfig({ repoDir: repo(), maintenance: true }).versioning, "always-bump-patch");
+  });
+
+  it("produces a single package at the repository root", () => {
+    assert.deepEqual(toManifestConfig({ draft: true }), { draft: true, packages: { ".": {} } });
+  });
+});

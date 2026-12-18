@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { highestStable } from "../lib/latest.mjs";
+import { currentRelease, highestTag } from "../lib/versions.mjs";
+
+describe("highestTag", () => {
+  it("compares semantic versions, not strings", () => {
+    assert.deepEqual(highestTag(["v1.9.0", "v1.10.0", "v1.2.0"], true), { tag: "v1.10.0", version: "1.10.0" });
+  });
+
+  it("follows include-v-in-tag and ignores other tags", () => {
+    const tags = ["v2.0.0", "1.0.2", "latest", "nightly-2026", "1.0.10"];
+    assert.equal(highestTag(tags, true).tag, "v2.0.0");
+    assert.equal(highestTag(tags, false).tag, "1.0.10");
+  });
+
+  it("ranks a pre-release below its release", () => {
+    assert.equal(highestTag(["v1.0.0-rc.1", "v1.0.0"], true).tag, "v1.0.0");
+    assert.equal(highestTag(["v0.9.0", "v1.0.0-rc.1"], true).tag, "v1.0.0-rc.1");
+  });
+
+  it("returns nothing without release tags", () => {
+    assert.equal(highestTag([], true), undefined);
+  });
+});
+
+describe("currentRelease", () => {
+  it("only sees the tags reachable from HEAD", () => {
+    const dir = mkdtempSync(join(tmpdir(), "release-versions-"));
+    const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
+    git("tag", "v1.0.0");
+    git("switch", "-q", "-c", "maint-1");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "fix");
+    git("tag", "v1.0.1");
+    git("switch", "-q", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "feat");
+    git("tag", "v1.1.0");
+    assert.equal(currentRelease(dir, true).tag, "v1.1.0");
+    git("switch", "-q", "maint-1");
+    assert.equal(currentRelease(dir, true).tag, "v1.0.1");
+  });
+});
+
+describe("highestStable", () => {
+  it("skips drafts and pre-releases", () => {
+    const releases = [
+      { id: 1, tag_name: "v1.1.8" },
+      { id: 2, tag_name: "v1.0.14" },
+      { id: 3, tag_name: "v1.2.0", draft: true },
+      { id: 4, tag_name: "v1.2.0-rc.1", prerelease: true },
+    ];
+    assert.equal(highestStable(releases, true).id, 1);
+  });
+});
