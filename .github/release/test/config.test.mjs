@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { buildConfig, merge, readOverride, toManifestConfig, validate } from "../lib/config.mjs";
+import { buildConfig, merge, readOverride, readYaml, toManifestConfig, validate } from "../lib/config.mjs";
 import { loadConfig } from "../release.mjs";
 
 function repo(files = {}) {
@@ -52,6 +52,12 @@ describe("buildConfig", () => {
     assert.equal(buildConfig({ defaults, override: {}, repoDir: repo(), maintenance: true }).versioning, "always-bump-patch");
   });
 
+  it("keeps the central maintenance rules over the repository config", () => {
+    const override = { config: { versioning: "always-bump-minor" } };
+    assert.equal(buildConfig({ defaults, override, repoDir: repo(), maintenance: false }).versioning, "always-bump-minor");
+    assert.equal(buildConfig({ defaults, override, repoDir: repo(), maintenance: true }).versioning, "always-bump-patch");
+  });
+
   it("lets the repository override the detected release type", () => {
     const override = { config: { "release-type": "simple" } };
     const dir = repo({ "Cargo.toml": "" });
@@ -72,6 +78,11 @@ describe("readOverride", () => {
   it("rejects unknown top-level keys", () => {
     const dir = repo({ ".github/release-please.yaml": "draft: true\n" });
     assert.throws(() => readOverride(dir), /unknown keys draft/);
+  });
+
+  it("rejects layers that are not mappings", () => {
+    const dir = repo({ ".github/release-please.yaml": "config: true\n" });
+    assert.throws(() => readOverride(dir), /"config" must be a mapping/);
   });
 });
 
@@ -114,7 +125,8 @@ describe("validate", () => {
 
 describe("defaults.yaml", () => {
   it("is valid for the installed release-please on every branch and detected type", () => {
-    for (const file of [undefined, ".claude-plugin/plugin.json", "galaxy.yml", "Cargo.toml", "pom.xml", "go.mod"]) {
+    const defaults = readYaml(new URL("../defaults.yaml", import.meta.url));
+    for (const file of [undefined, ...defaults.detect.map((rule) => rule.file)]) {
       const dir = repo(file ? { [file]: "" } : {});
       for (const maintenance of [false, true]) {
         assert.doesNotThrow(() => loadConfig({ repoDir: dir, maintenance }), `${file} maintenance=${maintenance}`);

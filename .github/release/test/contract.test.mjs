@@ -24,7 +24,8 @@ describe("release-please contract", () => {
     assert.equal(typeof GitHub.create, "function");
     assert.equal(typeof GitHub.prototype.getFileJson, "function");
     assert.equal(typeof Manifest.fromManifest, "function");
-    for (const method of ["buildReleases", "buildPullRequests", "createReleases", "createPullRequests"]) {
+    const methods = ["buildReleases", "buildPullRequests", "createReleases", "createPullRequests", "maybeUpdateExistingPullRequest"];
+    for (const method of methods) {
       assert.equal(typeof Manifest.prototype[method], "function", method);
     }
   });
@@ -48,6 +49,9 @@ describe("release-please contract", () => {
       result.warnings.filter((warning) => !/^file \S+ did not exist$/.test(warning)),
       [],
     );
+    // Without these the loops below check nothing: pick a repository without
+    // the manifest and with unreleased commits.
+    assert.equal(result.pullRequests.length, 1, `${repository} needs unreleased commits`);
     for (const files of result.changedFiles) {
       assert.ok(files.includes(MANIFEST_FILE), `the release pull request changes ${MANIFEST_FILE}`);
     }

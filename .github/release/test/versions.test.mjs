@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { highestStable } from "../lib/latest.mjs";
+import { highestStable, pickRelease } from "../lib/releases.mjs";
 import { currentRelease, highestTag } from "../lib/versions.mjs";
 
 describe("highestTag", () => {
@@ -69,5 +69,32 @@ describe("highestStable", () => {
 
   it("compares releases across tag formats", () => {
     assert.equal(highestStable([{ id: 1, tag_name: "v1.0.0" }, { id: 2, tag_name: "1.1.0" }]).id, 2);
+  });
+});
+
+describe("pickRelease", () => {
+  const releases = [
+    { id: 1, tag_name: "v1.0.0", target_commitish: "a" },
+    { id: 2, tag_name: "v1.0.1", target_commitish: "b", draft: true },
+    { id: 3, tag_name: "v1.0.1", target_commitish: "b" },
+    { id: 4, tag_name: "v1.0.3", target_commitish: "d", draft: true },
+    { id: 5, tag_name: "v1.0.2", target_commitish: "c", draft: true },
+    { id: 6, tag_name: "v1.0.4", target_commitish: "e", draft: true },
+    { id: 7, tag_name: "v1.0.4", target_commitish: "e", draft: true },
+  ];
+  const reachable = new Set(["v1.0.0", "v1.0.1", "v1.0.2", "v1.0.3"]);
+
+  it("prefers the published release of the pushed commit over a leftover draft", () => {
+    assert.deepEqual(pickRelease(releases, "b", reachable), { release: releases[2], own: true });
+  });
+
+  it("takes a draft of the pushed commit", () => {
+    assert.equal(pickRelease(releases, "e", reachable).release.tag_name, "v1.0.4");
+    assert.equal(pickRelease(releases, "e", reachable).own, true);
+  });
+
+  it("otherwise takes the lowest pending draft on the branch", () => {
+    assert.deepEqual(pickRelease(releases, "x", reachable), { release: releases[4], own: false });
+    assert.equal(pickRelease(releases, "x", new Set()), undefined);
   });
 });

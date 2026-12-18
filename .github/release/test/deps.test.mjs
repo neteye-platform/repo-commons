@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { collect, diff, render, rewrite } from "../lib/deps.mjs";
+import { collect, digest, diff, render, rewrite, sourceOf } from "../lib/deps.mjs";
 
 function report(packageFiles) {
   return { repositories: { local: { packageFiles } } };
@@ -46,6 +46,12 @@ const head = report({
         { depName: "added", datasource: "pypi", currentValue: "==0.1.0", currentVersion: "0.1.0" },
         { depName: "transitive", datasource: "pypi", depType: "uv.lock", lockedVersion: "2.0.0" },
       ],
+    },
+  ],
+  gomod: [
+    {
+      packageFile: "go.mod",
+      deps: [{ depName: "golang.org/x/net", datasource: "go", depType: "indirect", currentValue: "v0.40.0" }],
     },
   ],
   "github-actions": [{ packageFile: ".github/workflows/ci.yaml", deps: [{ depName: "actions/checkout", currentValue: "v7" }] }],
@@ -110,7 +116,29 @@ const pullRequestBody = `:robot: I have created a release *beep* *boop*
 ---
 This PR was generated with [Release Please](https://github.com/googleapis/release-please).`;
 
+describe("collect", () => {
+  it("fails when the extraction failed", () => {
+    assert.throws(() => collect({ repositories: { local: {} } }), /no package files/);
+    const failed = { problems: [{ level: 50, msg: "config-presets-invalid" }], repositories: { local: { packageFiles: {} } } };
+    assert.throws(() => collect(failed), /config-presets-invalid/);
+    assert.doesNotThrow(() => collect({ problems: [{ level: 40, msg: "warning" }], repositories: { local: { packageFiles: {} } } }));
+  });
+});
+
 describe("rewrite", () => {
+  it("keeps the deps entries of breaking changes", () => {
+    const notes = "## 2.0.0\n\n### ⚠ BREAKING CHANGES\n\n* **deps:** drop Java 17\n\n### Bug Fixes\n\n* **deps:** update foo\n";
+    const body = rewrite(notes, rows, { pullRequest: false });
+    assert.match(body, /BREAKING CHANGES\n\n\* \*\*deps:\*\* drop Java 17/);
+    assert.doesNotMatch(body, /update foo/);
+  });
+
+  it("keeps the digest of the body that release-please wrote", () => {
+    const once = rewrite(pullRequestBody, rows, { pullRequest: true });
+    assert.equal(sourceOf(once), digest(pullRequestBody));
+    assert.equal(sourceOf(rewrite(once, rows, { pullRequest: true })), digest(pullRequestBody));
+  });
+
   it("replaces the deps entries with the table before the footer", () => {
     const body = rewrite(pullRequestBody, rows, { pullRequest: true });
     assert.doesNotMatch(body, /\*\*deps:\*\*/);

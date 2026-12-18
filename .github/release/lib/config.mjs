@@ -41,6 +41,11 @@ export function readOverride(repoDir) {
   if (unknown.length > 0) {
     throw new Error(`${OVERRIDE_PATH}: unknown keys ${unknown.join(", ")}; expected ${LAYER_KEYS.join(", ")}`);
   }
+  for (const key of LAYER_KEYS) {
+    if (data[key] != null && !isObject(data[key])) {
+      throw new Error(`${OVERRIDE_PATH}: "${key}" must be a mapping`);
+    }
+  }
   return data;
 }
 
@@ -49,13 +54,11 @@ export function detect(rules, repoDir) {
 }
 
 export function buildConfig({ defaults, override, repoDir, maintenance }) {
-  const layers = [defaults.config, detect(defaults.detect ?? [], repoDir)?.config];
+  // The maintenance layers come last, so a repository `config` key does not
+  // replace the central maintenance rules.
+  const layers = [defaults.config, detect(defaults.detect ?? [], repoDir)?.config, override.config];
   if (maintenance) {
-    layers.push(defaults.maintenance);
-  }
-  layers.push(override.config);
-  if (maintenance) {
-    layers.push(override.maintenance);
+    layers.push(defaults.maintenance, override.maintenance);
   }
   return layers.reduce((config, layer) => merge(config, layer ?? {}), {});
 }

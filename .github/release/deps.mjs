@@ -2,7 +2,7 @@
 // Writes the dependency table into the release pull request or the release.
 // See .github/workflows/release.yaml for the inputs.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,12 +15,16 @@ export function extract(repoDir, ref, workDir, readToken) {
   const report = `${tree}.json`;
   execFileSync("git", ["-C", repoDir, "worktree", "add", "--detach", tree, ref], { stdio: "inherit" });
   const { GITHUB_TOKEN, READ_TOKEN, ...env } = process.env;
+  // Without it Renovate runs a config.js of the repository as its global config.
+  const globalConfig = join(workDir, "renovate-global.json");
+  writeFileSync(globalConfig, "{}\n");
   execFileSync(process.env.RENOVATE_BIN ?? "renovate", [], {
     cwd: tree,
     stdio: "inherit",
     env: {
       ...env,
       GITHUB_COM_TOKEN: readToken,
+      RENOVATE_CONFIG_FILE: globalConfig,
       LOG_LEVEL: process.env.RUNNER_DEBUG === "1" ? "debug" : "warn",
       RENOVATE_BASE_DIR: join(workDir, "renovate"),
       RENOVATE_DRY_RUN: "extract",
@@ -47,8 +51,9 @@ export async function run({ token, readToken, repository, repoDir, baseRef, head
   const api = client({ token, repository, apiUrl });
   const path = pullRequest ? `/pulls/${pullRequest}` : `/releases/${releaseId}`;
   const before = (await api.request("GET", path)).data;
-  // The release pull request commit sits on the branch state it proposes.
-  const head = pullRequest ? `${before.head.sha}^` : headRef;
+  // The release commit sits on the branch state it releases, and it changes
+  // only the versions, such as the project's own Maven modules.
+  const head = `${pullRequest ? before.head.sha : headRef}^`;
 
   const workDir = mkdtempSync(join(tmpdir(), "release-deps-"));
   const rows = diff(extract(repoDir, baseRef, workDir, readToken), extract(repoDir, head, workDir, readToken));

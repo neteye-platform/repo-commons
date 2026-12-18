@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Runs release-please with the central configuration merged in memory.
 // See .github/workflows/release.yaml for the inputs and outputs.
+import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,11 +15,11 @@ import {
   getVersioningStrategyTypes,
   setLogger,
 } from "release-please";
-import semver from "semver";
 import { OVERRIDE_PATH, buildConfig, merge, readOverride, readYaml, toManifestConfig, validate } from "./lib/config.mjs";
+import { digest, sourceOf } from "./lib/deps.mjs";
 import { client } from "./lib/github.mjs";
-import { syncLatest } from "./lib/latest.mjs";
-import { currentRelease, highestBelow, reachableTags, versionOf } from "./lib/versions.mjs";
+import { pickRelease, syncLatest } from "./lib/releases.mjs";
+import { currentRelease, highestBelow, highestTag, reachableTags, versionOf } from "./lib/versions.mjs";
 
 // Virtual: release-please asks for it and gets the merged configuration.
 const CONFIG_FILE = "release-please-config.json";
@@ -82,6 +83,21 @@ function serveFiles(github, config, previous) {
   };
 }
 
+// release-please updates the release pull request when its body changed, and
+// the dependency table always changes it. The table keeps the digest of the
+// body that release-please wrote, so an unchanged body is not pushed again.
+function keepDependencyTable(manifest) {
+  const update = manifest.maybeUpdateExistingPullRequest.bind(manifest);
+  manifest.maybeUpdateExistingPullRequest = async (existing, pullRequest) => {
+    if (sourceOf(existing.body) === digest(pullRequest.body.toString())) {
+      console.log(`Release pull request #${existing.number} remained the same.`);
+      return undefined;
+    }
+    return update(existing, pullRequest);
+  };
+  return manifest;
+}
+
 export async function run({
   token,
   repository,
@@ -98,6 +114,10 @@ export async function run({
   const config = loadConfig({ repoDir, maintenance, draft });
   const includeV = config["include-v-in-tag"] !== false;
   const previous = currentRelease(repoDir, includeV);
+  const other = !previous && currentRelease(repoDir, !includeV);
+  if (other) {
+    throw new Error(`no tag matches include-v-in-tag: ${includeV}, but ${other.tag} exists; set it in ${OVERRIDE_PATH}`);
+  }
   console.log(`Branch ${targetBranch} (${maintenance ? "maintenance" : "default"}), current tag: ${previous?.tag ?? "none"}`);
   console.log(`Configuration:\n${JSON.stringify(config, null, 2)}`);
 
@@ -130,55 +150,51 @@ export async function run({
   }
 
   const api = client({ token, repository, apiUrl });
-  // Known before createReleases, so a draft it created is found if it fails later.
-  const candidates = (await (await manifest()).buildReleases()).map((r) => r.tag.toString());
-  let release;
-  let created = false;
+  const head = execFileSync("git", ["-C", repoDir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  let releases = await api.paginate("/releases");
   let failure;
-  try {
-    release = (await (await manifest()).createReleases()).find(Boolean);
-    created = Boolean(release);
-  } catch (error) {
-    // On a re-run release-please finds the release it created before.
-    if (!(error instanceof Errors.DuplicateReleaseError)) {
-      failure = error;
+  // A draft of the pushed commit means a re-run, and createReleases would add a
+  // second draft with the same tag.
+  if (!releases.some((r) => r.draft && r.target_commitish === head)) {
+    try {
+      await (await manifest()).createReleases();
+    } catch (error) {
+      // On a re-run release-please finds the published release and fixes the labels.
+      if (!(error instanceof Errors.DuplicateReleaseError)) {
+        failure = error;
+      }
     }
+    releases = await api.paginate("/releases");
   }
+  // Found again from the list, so a failure after the creation keeps the release.
+  const found = pickRelease(releases, head, draft ? new Set(reachableTags(repoDir)) : new Set());
+  const release = found?.release;
+  const version = release && versionOf(release.tag_name);
   if (release) {
-    console.log(`Created release ${release.tagName}${release.draft ? " (draft)" : ""}: ${release.url}`);
-  } else if (draft) {
-    // A draft left by this or an earlier run: publish it now, the lowest version first.
-    const tags = new Set([...reachableTags(repoDir), ...candidates]);
-    const pending = (await api.paginate("/releases"))
-      .filter((r) => r.draft && tags.has(r.tag_name) && versionOf(r.tag_name))
-      .sort((a, b) => semver.compare(versionOf(a.tag_name), versionOf(b.tag_name)))[0];
-    if (pending) {
-      console.log(`Found the unpublished draft release ${pending.tag_name}.`);
-      release = { id: pending.id, tagName: pending.tag_name, version: versionOf(pending.tag_name), draft: true };
-      created = candidates.includes(pending.tag_name);
-    }
+    const state = release.draft ? "draft" : "published";
+    console.log(`${found.own ? "Release" : "Unpublished draft"} ${release.tag_name} (${state}): ${release.html_url}`);
   }
   // Written now, so a failure in the pull request step still publishes the release.
   output({
-    release_created: String(created),
-    tag_name: release?.tagName ?? "",
-    version: release?.version ?? "",
+    release_created: String(Boolean(found?.own)),
+    tag_name: release?.tag_name ?? "",
+    version: version ?? "",
     release_id: String(release?.id ?? ""),
     draft: String(Boolean(release?.draft)),
-    previous_tag: (release?.version && highestBelow(reachableTags(repoDir), release.version, includeV)?.tag) || "",
+    previous_tag: (version && highestBelow(reachableTags(repoDir), version, includeV)?.tag) || "",
   });
   if (failure) {
     throw failure;
   }
 
   await syncLatest(api);
-  const pullRequest = (await (await manifest()).createPullRequests()).find((pr) => pr?.number > 0);
+  const pullRequest = (await keepDependencyTable(await manifest()).createPullRequests()).find((pr) => pr?.number > 0);
   if (pullRequest) {
     console.log(`Release pull request: #${pullRequest.number}`);
   }
   output({
     pr_number: String(pullRequest?.number ?? ""),
-    pr_base_tag: (created ? release.tagName : previous?.tag) ?? "",
+    pr_base_tag: highestTag([previous?.tag, version && release.tag_name].filter(Boolean), includeV)?.tag ?? "",
   });
   return { config, previous, warnings };
 }

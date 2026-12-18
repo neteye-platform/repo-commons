@@ -33,9 +33,10 @@
 #                  created (default false).
 #
 # Outputs:
-#   release_created: "true" when this run created a release.
-#   tag_name:        tag of the created release.
-#   version:         version of the created release.
+#   release_created: "true" when the pushed commit is a release, also on a
+#                    re-run. A resumed draft of an older commit does not count.
+#   tag_name:        tag of that release.
+#   version:         version of that release.
 #   pr_number:       number of the open release pull request, if any.
 #
 # Behaviour:
@@ -51,21 +52,26 @@
 #     defaults.yaml) unless the override sets `release-type`.
 #   - The version is kept in .github/release-please-manifest.json, one per
 #     branch. Without it the version is the highest version tag reachable from
-#     the branch, and the next release pull request creates the file.
-#   - Maintenance branches release patch versions only.
+#     the branch, and the next release pull request creates the file. Tags
+#     without "v" need `include-v-in-tag: false`; the run fails otherwise.
+#   - Maintenance branches release patch versions only: the central
+#     `maintenance` layer comes after the repository `config`.
+#   - Commits that change only .github/ do not release. So a `Release-As:`
+#     footer must be in a commit that changes other files too.
 #   - The highest stable release is marked as latest, so a maintenance release
 #     never replaces it.
 #   - The `deps` entries of the release notes become a table of the changed
 #     direct dependencies, from two Renovate extractions. GitHub Actions,
 #     pre-commit hooks, files in .github/ and transitive dependencies are not
 #     listed; lock file maintenance gets one fixed row.
-#   - The jobs that change the releases or the release pull request take a
-#     lock for the whole repository, so main and maintenance runs queue.
+#   - The jobs that create or publish releases take a lock for the whole
+#     repository, so main and maintenance runs queue. The dependency table
+#     job re-reads the body before it writes and skips a stale pull request.
 #   - The build runs in a job without the App token. The files go to the
 #     publish job as a workflow artifact.
 #   - A draft left by a failed run is built, uploaded and published by
-#     re-running the failed jobs, or by the next run on a branch that contains
-#     its tag, the lowest version first.
+#     re-running the failed jobs, or by a later run on a branch that contains
+#     its tag and releases nothing itself, the lowest version first.
 #
 # Secrets: the workflow uses the NETEYE_APP_CLIENT_ID variable and the
 #   NETEYE_APP_PRIVATE_KEY secret of the NetEye Steward GitHub App. Its token
@@ -129,12 +135,23 @@ jobs:
       pr_number: ${{ steps.release.outputs.pr_number }}
       pr_base_tag: ${{ steps.release.outputs.pr_base_tag }}
     steps:
-      # The build runs only to upload its files, so it is useless without assets.
       - name: Check inputs
-        if: inputs.build-command != '' && inputs.assets == ''
+        id: inputs
+        env:
+          ASSETS: ${{ inputs.assets }}
+          BUILD_COMMAND: ${{ inputs.build-command }}
         run: |
-          echo "::error::The build-command input needs the assets input."
-          exit 1
+          set -euo pipefail
+          # A blank input counts as unset.
+          if [[ -n "${ASSETS//[[:space:]]/}" ]]; then
+            echo "draft=true" >>"$GITHUB_OUTPUT"
+          elif [[ -n "${BUILD_COMMAND//[[:space:]]/}" ]]; then
+            # The build runs only to upload its files.
+            echo "::error::The build-command input needs the assets input."
+            exit 1
+          else
+            echo "draft=false" >>"$GITHUB_OUTPUT"
+          fi
 
       - name: Generate GitHub App token
         id: generate-token
@@ -167,8 +184,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: repo-commons/.github/release/.node-version
-          cache: npm
-          cache-dependency-path: repo-commons/.github/release/package-lock.json
+          # The build job can write to the cache, and this job holds the App token.
+          package-manager-cache: false
 
       - name: Install dependencies
         working-directory: repo-commons/.github/release
@@ -182,7 +199,7 @@ jobs:
           TARGET_BRANCH: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REPO_DIR: ${{ github.workspace }}/repository
-          DRAFT: ${{ inputs.assets != '' }}
+          DRAFT: ${{ steps.inputs.outputs.draft }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: node release.mjs
 
@@ -196,10 +213,6 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    concurrency:
-      group: release-${{ github.repository }}
-      cancel-in-progress: false
-      queue: max
     # The workspace belongs to the runner user, not to the image user. In a
     # container github.workspace is the host path, so paths are relative.
     container:
@@ -337,8 +350,6 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.release-please.outputs.tag_name }}
       RELEASE_ID: ${{ needs.release-please.outputs.release_id }}
     steps:
       - name: Generate GitHub App token
@@ -362,8 +373,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: repo-commons/.github/release/.node-version
-          cache: npm
-          cache-dependency-path: repo-commons/.github/release/package-lock.json
+          # The build job can write to the cache, and this job holds the App token.
+          package-manager-cache: false
 
       - name: Install dependencies
         working-directory: repo-commons/.github/release
@@ -377,21 +388,8 @@ jobs:
 
       # Under the lock: another run can have published the draft meanwhile.
       - name: Publish the draft release
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          shopt -s dotglob
-          if [[ "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .draft)" != "true" ]]; then
-            echo "::notice::Release $TAG is already published."
-            exit 0
-          fi
-          # --clobber: a re-run replaces the files of the draft.
-          gh release upload "$TAG" release-assets/* --clobber
-          gh release edit "$TAG" --draft=false --latest=false
-
-      - name: Mark the highest stable release as latest
         working-directory: repo-commons/.github/release
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: node sync-latest.mjs
+          ASSETS_DIR: ${{ github.workspace }}/release-assets
+        run: node publish.mjs
