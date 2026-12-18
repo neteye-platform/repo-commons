@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { GitHub, Manifest } from "release-please";
+import { Errors, GitHub, Manifest } from "release-please";
 import semver from "semver";
 import { currentRelease, highestTag } from "../lib/versions.mjs";
 import { MANIFEST_FILE, run } from "../release.mjs";
@@ -48,6 +48,12 @@ describe("release-please contract", () => {
     const older = highestTag(git("tag", "--merged", "HEAD").split("\n").filter((tag) => tag !== currentRelease(repoDir, true)?.tag), true);
     assert.ok(older, `${repository} needs at least two release tags`);
     git("checkout", "--quiet", "--detach", older.tag);
+    // The manifest of an adopting repository would stop the bootstrap from
+    // the older tag, so the remote file counts as missing.
+    const read = GitHub.prototype.getFileContentsOnBranch;
+    t.mock.method(GitHub.prototype, "getFileContentsOnBranch", function (path, branch) {
+      return path === MANIFEST_FILE ? Promise.reject(new Errors.FileNotFoundError(path)) : read.call(this, path, branch);
+    });
 
     const result = await run({ token, repository, targetBranch: defaultBranch, defaultBranch, repoDir, dryRun: true });
     assert.ok(result.previous, `${repository} needs at least one release tag`);

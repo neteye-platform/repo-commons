@@ -152,6 +152,8 @@ export async function run({
 
   const api = client({ token, repository, apiUrl });
   const head = execFileSync("git", ["-C", repoDir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  // Known before createReleases, which can create a release and then fail.
+  const candidates = (await (await manifest()).buildReleases()).map((r) => r.tag.toString());
   let releases = await api.paginate("/releases");
   let created;
   let failure;
@@ -171,7 +173,7 @@ export async function run({
   }
   // Found again from the list, so a failure after the creation keeps the release.
   const found = pickRelease(releases, {
-    own: (r) => r.target_commitish === head || r.id === created?.id,
+    own: (r) => r.target_commitish === head || r.id === created?.id || candidates.includes(r.tag_name),
     reachable: draft ? new Set(reachableTags(repoDir)) : new Set(),
     // Drafts made by hand or by another tool are not ours to publish.
     author: appSlug && `${appSlug}[bot]`,
