@@ -38,6 +38,7 @@ it requires are described in the comment at the top of the workflow file.
 | Common Manual Checks       | Checks triggered manually                             | [`common-manual-checks.yaml`](.github/workflows/common-manual-checks.yaml)             |
 | Common Pull Request Checks | Checks run on pull requests                           | [`common-pull-request-checks.yaml`](.github/workflows/common-pull-request-checks.yaml) |
 | Pre-commit Checks          | Run pre-commit hooks                                  | [`pre-commit-checks.yaml`](.github/workflows/pre-commit-checks.yaml)                   |
+| Release                    | Open release pull requests and release when merged    | [`release.yaml`](.github/workflows/release.yaml)                                       |
 | Semgrep Scan               | Run Semgrep static analysis                           | [`semgrep-scan.yaml`](.github/workflows/semgrep-scan.yaml)                             |
 | Stale Check                | Mark and close stale issues and pull requests         | [`stale-check.yaml`](.github/workflows/stale-check.yaml)                               |
 | Template Sync              | Sync changes from a template repository               | [`template-sync.yaml`](.github/workflows/template-sync.yaml)                           |
