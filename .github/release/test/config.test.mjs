@@ -90,7 +90,7 @@ describe("validate", () => {
   };
 
   it("accepts known options and values", () => {
-    assert.doesNotThrow(() => validate({ draft: true, "release-type": "rust" }, schema, { "release-type": ["rust"] }));
+    assert.doesNotThrow(() => validate({ draft: true, "release-type": "rust", "include-component-in-tag": false }, schema, { "release-type": ["rust"] }));
   });
 
   it("rejects unknown, deprecated and package options", () => {
@@ -101,6 +101,7 @@ describe("validate", () => {
 
   it("keeps the component out of the tags", () => {
     assert.throws(() => validate({ "include-component-in-tag": true }, schema), /must stay false/);
+    assert.throws(() => validate({}, schema), /must stay false/);
   });
 
   it("rejects values the installed release-please does not offer", () => {
@@ -121,6 +122,11 @@ describe("defaults.yaml", () => {
   it("rejects the deprecated options of the installed release-please", () => {
     const dir = repo({ ".github/release-please.yaml": "config:\n  release-as: 2.0.0\n" });
     assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), /deprecated option "release-as"/);
+  });
+
+  it("rejects an override that removes include-component-in-tag", () => {
+    const dir = repo({ ".github/release-please.yaml": "config:\n  include-component-in-tag: null\n" });
+    assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), /must stay false/);
   });
 
   it("makes the release a draft when files are attached", () => {

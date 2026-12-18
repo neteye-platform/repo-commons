@@ -86,8 +86,9 @@ export function validate(config, schema, known = {}) {
       errors.push(`invalid value for "${key}": ${JSON.stringify(value)}`);
     }
   }
-  // One package per repository: tags never carry a component name.
-  if (config["include-component-in-tag"]) {
+  // One package per repository: tags never carry a component name. A missing
+  // key counts too, because release-please defaults it to true.
+  if (config["include-component-in-tag"] !== false) {
     errors.push('"include-component-in-tag" must stay false');
   }
   if (errors.length > 0) {

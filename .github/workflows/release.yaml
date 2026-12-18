@@ -15,17 +15,17 @@
 #     release:
 #       uses: neteye-platform/repo-commons/.github/workflows/release.yaml@main
 #       secrets: inherit
-#       # Only for repositories that attach files to the release:
+#       # Optional, only for repositories that attach files to the release:
 #       with:
 #         build-command: mvn -B package
 #         assets: |
 #           target/*.jar
 #           target/SHA256SUMS
 #
-# Inputs (all optional):
+# Inputs (all optional; without `with:` the release has no files):
 #   build-command: command that builds the release files, run in bash at the
 #                  release tag. Tools listed in a mise configuration of the
-#                  repository are installed first.
+#                  repository are installed first. Needs `assets`.
 #   assets:        files to attach to the release, one glob per line. When set,
 #                  the release is created as a draft and published only after
 #                  every glob matched a file and the files are uploaded.
@@ -125,6 +125,13 @@ jobs:
       pr_number: ${{ steps.release.outputs.pr_number }}
       pr_base_tag: ${{ steps.release.outputs.pr_base_tag }}
     steps:
+      # The build runs only to upload its files, so it is useless without assets.
+      - name: Check inputs
+        if: inputs.build-command != '' && inputs.assets == ''
+        run: |
+          echo "::error::The build-command input needs the assets input."
+          exit 1
+
       - name: Generate GitHub App token
         id: generate-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
