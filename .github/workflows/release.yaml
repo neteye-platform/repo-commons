@@ -28,7 +28,8 @@
 #                  repository are installed first. Needs `assets`.
 #   assets:        files to attach to the release, one glob per line. When set,
 #                  the release is created as a draft and published only after
-#                  every glob matched a file and the files are uploaded.
+#                  every glob matched a file and the files are uploaded. As in
+#                  bash, `*` and `**` skip hidden files: name them explicitly.
 #   dry-run:       only log the release and the pull request that would be
 #                  created (default false).
 #
@@ -64,14 +65,14 @@
 #     direct dependencies, from two Renovate extractions. GitHub Actions,
 #     pre-commit hooks, files in .github/ and transitive dependencies are not
 #     listed; lock file maintenance gets one fixed row.
-#   - The jobs that create or publish releases take a lock for the whole
-#     repository, so main and maintenance runs queue. The dependency table
-#     job re-reads the body before it writes and skips a stale pull request.
+#   - The jobs that change the releases or the release pull request take a
+#     lock for the whole repository, so main and maintenance runs queue.
 #   - The build runs in a job without the App token. The files go to the
 #     publish job as a workflow artifact.
-#   - A draft left by a failed run is built, uploaded and published by
-#     re-running the failed jobs, or by a later run on a branch that contains
-#     its tag and releases nothing itself, the lowest version first.
+#   - A draft of the App left by a failed run is built, uploaded and published
+#     by re-running the failed jobs, or by a later run on a branch that
+#     contains its tag and releases nothing itself, the lowest version first.
+#     Its files then come from the inputs of that later run.
 #
 # Secrets: the workflow uses the NETEYE_APP_CLIENT_ID variable and the
 #   NETEYE_APP_PRIVATE_KEY secret of the NetEye Steward GitHub App. Its token
@@ -201,6 +202,7 @@ jobs:
           REPO_DIR: ${{ github.workspace }}/repository
           DRAFT: ${{ steps.inputs.outputs.draft }}
           DRY_RUN: ${{ inputs.dry-run }}
+          APP_SLUG: ${{ steps.generate-token.outputs.app-slug }}
         run: node release.mjs
 
   dependencies:
@@ -213,6 +215,11 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # A release-please run in between would update the body that this job writes.
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+      queue: max
     # The workspace belongs to the runner user, not to the image user. In a
     # container github.workspace is the host path, so paths are relative.
     container:

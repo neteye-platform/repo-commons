@@ -30,17 +30,18 @@ function byVersion(a, b) {
   return semver.compare(versionOf(a.tag_name), versionOf(b.tag_name));
 }
 
-// The release of the pushed commit, else the lowest unpublished draft whose tag
-// is on the branch. A draft of a tag that also has a published release is a
-// leftover of a failed run.
-export function pickRelease(releases, head, reachable) {
+// The own release, else the lowest unpublished draft whose tag is on the
+// branch. A draft of a tag that also has a published release is a leftover of
+// a failed run. Only releases of `author` count, when it is set.
+export function pickRelease(releases, { own: isOwn, reachable, author }) {
   const published = new Set(releases.filter((r) => !r.draft).map((r) => r.tag_name));
-  const open = (r) => r.draft && !published.has(r.tag_name) && versionOf(r.tag_name);
-  const ofHead = releases.filter((r) => r.target_commitish === head);
-  const own = ofHead.find((r) => !r.draft) ?? ofHead.filter(open).sort(byVersion)[0];
+  const ours = releases.filter((r) => versionOf(r.tag_name) && (!author || r.author?.login === author));
+  const open = (r) => r.draft && !published.has(r.tag_name);
+  const mine = ours.filter(isOwn);
+  const own = mine.find((r) => !r.draft) ?? mine.filter(open).sort(byVersion)[0];
   if (own) {
     return { release: own, own: true };
   }
-  const pending = releases.filter((r) => open(r) && reachable.has(r.tag_name)).sort(byVersion)[0];
+  const pending = ours.filter((r) => open(r) && reachable.has(r.tag_name)).sort(byVersion)[0];
   return pending && { release: pending, own: false };
 }

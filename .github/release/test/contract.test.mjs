@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { GitHub, Manifest } from "release-please";
 import semver from "semver";
+import { currentRelease, highestTag } from "../lib/versions.mjs";
 import { MANIFEST_FILE, run } from "../release.mjs";
 import { SNAPSHOT, snapshot } from "./snapshot.mjs";
 
@@ -40,7 +41,13 @@ describe("release-please contract", () => {
     const repository = process.env.CONTRACT_REPOSITORY ?? "neteye-platform/elastic-query-tenant-relay";
     const repoDir = mkdtempSync(join(tmpdir(), "release-contract-"));
     execFileSync("git", ["clone", "--quiet", "--filter=blob:none", `https://github.com/${repository}.git`, repoDir]);
-    const defaultBranch = execFileSync("git", ["-C", repoDir, "branch", "--show-current"], { encoding: "utf8" }).trim();
+    const git = (...args) => execFileSync("git", ["-C", repoDir, ...args], { encoding: "utf8" }).trim();
+    const defaultBranch = git("branch", "--show-current");
+    // From the second-highest tag there are always unreleased commits, so the
+    // dry-run proposes a pull request whatever the repository released.
+    const older = highestTag(git("tag", "--merged", "HEAD").split("\n").filter((tag) => tag !== currentRelease(repoDir, true)?.tag), true);
+    assert.ok(older, `${repository} needs at least two release tags`);
+    git("checkout", "--quiet", "--detach", older.tag);
 
     const result = await run({ token, repository, targetBranch: defaultBranch, defaultBranch, repoDir, dryRun: true });
     assert.ok(result.previous, `${repository} needs at least one release tag`);
@@ -49,9 +56,9 @@ describe("release-please contract", () => {
       result.warnings.filter((warning) => !/^file \S+ did not exist$/.test(warning)),
       [],
     );
-    // Without these the loops below check nothing: pick a repository without
-    // the manifest and with unreleased commits.
-    assert.equal(result.pullRequests.length, 1, `${repository} needs unreleased commits`);
+    assert.equal(result.previous.tag, older.tag);
+    // Without it the loops below check nothing.
+    assert.equal(result.pullRequests.length, 1, `${repository} needs a release after ${older.tag}`);
     for (const files of result.changedFiles) {
       assert.ok(files.includes(MANIFEST_FILE), `the release pull request changes ${MANIFEST_FILE}`);
     }

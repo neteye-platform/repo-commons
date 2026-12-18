@@ -73,28 +73,33 @@ describe("highestStable", () => {
 });
 
 describe("pickRelease", () => {
+  const app = { login: "steward[bot]" };
   const releases = [
-    { id: 1, tag_name: "v1.0.0", target_commitish: "a" },
-    { id: 2, tag_name: "v1.0.1", target_commitish: "b", draft: true },
-    { id: 3, tag_name: "v1.0.1", target_commitish: "b" },
-    { id: 4, tag_name: "v1.0.3", target_commitish: "d", draft: true },
-    { id: 5, tag_name: "v1.0.2", target_commitish: "c", draft: true },
-    { id: 6, tag_name: "v1.0.4", target_commitish: "e", draft: true },
-    { id: 7, tag_name: "v1.0.4", target_commitish: "e", draft: true },
+    { id: 1, tag_name: "v1.0.0", target_commitish: "a", author: app },
+    { id: 2, tag_name: "v1.0.1", target_commitish: "b", draft: true, author: app },
+    { id: 3, tag_name: "v1.0.1", target_commitish: "b", author: app },
+    { id: 4, tag_name: "v1.0.3", target_commitish: "d", draft: true, author: app },
+    { id: 5, tag_name: "v1.0.2", target_commitish: "c", draft: true, author: app },
+    { id: 6, tag_name: "v1.0.4", target_commitish: "e", draft: true, author: app },
+    { id: 7, tag_name: "v1.0.4", target_commitish: "e", draft: true, author: app },
+    { id: 8, tag_name: "nightly", target_commitish: "e", author: app },
+    { id: 9, tag_name: "v0.9.0", target_commitish: "z", draft: true, author: { login: "someone" } },
   ];
-  const reachable = new Set(["v1.0.0", "v1.0.1", "v1.0.2", "v1.0.3"]);
+  const reachable = new Set(["v0.9.0", "v1.0.0", "v1.0.1", "v1.0.2", "v1.0.3"]);
+  const pick = (head, options = {}) =>
+    pickRelease(releases, { own: (r) => r.target_commitish === head, reachable, author: "steward[bot]", ...options });
 
   it("prefers the published release of the pushed commit over a leftover draft", () => {
-    assert.deepEqual(pickRelease(releases, "b", reachable), { release: releases[2], own: true });
+    assert.deepEqual(pick("b"), { release: releases[2], own: true });
   });
 
-  it("takes a draft of the pushed commit", () => {
-    assert.equal(pickRelease(releases, "e", reachable).release.tag_name, "v1.0.4");
-    assert.equal(pickRelease(releases, "e", reachable).own, true);
+  it("takes a draft of the pushed commit and ignores tags without a version", () => {
+    assert.deepEqual([pick("e").release.tag_name, pick("e").own], ["v1.0.4", true]);
   });
 
-  it("otherwise takes the lowest pending draft on the branch", () => {
-    assert.deepEqual(pickRelease(releases, "x", reachable), { release: releases[4], own: false });
-    assert.equal(pickRelease(releases, "x", new Set()), undefined);
+  it("otherwise takes the lowest pending draft of the App on the branch", () => {
+    assert.deepEqual(pick("x"), { release: releases[4], own: false });
+    assert.equal(pick("x", { author: undefined }).release.id, 9);
+    assert.equal(pick("x", { reachable: new Set() }), undefined);
   });
 });

@@ -24,9 +24,9 @@ function display(dep) {
 export function collect(report) {
   const repository = Object.values(report.repositories ?? {})[0] ?? {};
   const errors = [...(report.problems ?? []), ...(repository.problems ?? [])].filter((p) => p.level >= 50);
-  if (errors.length > 0 || !repository.packageFiles) {
+  if (errors.length > 0 || !repository.packageFiles || repository.status === "disabled") {
     const messages = errors.map((p) => p.msg ?? JSON.stringify(p));
-    throw new Error(`Renovate extraction failed: ${messages.join("; ") || "no package files in the report"}`);
+    throw new Error(`Renovate extraction failed: ${messages.join("; ") || `no package files, status ${repository.status ?? "unknown"}`}`);
   }
   const deps = new Map();
   for (const [manager, files] of Object.entries(repository.packageFiles ?? {})) {

@@ -15,9 +15,10 @@ export function extract(repoDir, ref, workDir, readToken) {
   const report = `${tree}.json`;
   execFileSync("git", ["-C", repoDir, "worktree", "add", "--detach", tree, ref], { stdio: "inherit" });
   const { GITHUB_TOKEN, READ_TOKEN, ...env } = process.env;
-  // Without it Renovate runs a config.js of the repository as its global config.
+  // Without it Renovate runs a config.js of the repository as its global
+  // config. `enabled: false` in the repository would skip the extraction.
   const globalConfig = join(workDir, "renovate-global.json");
-  writeFileSync(globalConfig, "{}\n");
+  writeFileSync(globalConfig, `${JSON.stringify({ force: { enabled: true } })}\n`);
   execFileSync(process.env.RENOVATE_BIN ?? "renovate", [], {
     cwd: tree,
     stdio: "inherit",

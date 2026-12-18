@@ -119,6 +119,7 @@ This PR was generated with [Release Please](https://github.com/googleapis/releas
 describe("collect", () => {
   it("fails when the extraction failed", () => {
     assert.throws(() => collect({ repositories: { local: {} } }), /no package files/);
+    assert.throws(() => collect({ repositories: { local: { packageFiles: {}, status: "disabled" } } }), /status disabled/);
     const failed = { problems: [{ level: 50, msg: "config-presets-invalid" }], repositories: { local: { packageFiles: {} } } };
     assert.throws(() => collect(failed), /config-presets-invalid/);
     assert.doesNotThrow(() => collect({ problems: [{ level: 40, msg: "warning" }], repositories: { local: { packageFiles: {} } } }));

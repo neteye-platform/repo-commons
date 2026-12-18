@@ -13,11 +13,11 @@ export async function publish({ api, token, releaseId, assetsDir }) {
   if (!release.draft) {
     console.log(`::notice::Release ${release.tag_name} is already published.`);
   } else {
+    // Files of an earlier attempt can differ from this build.
+    for (const asset of release.assets) {
+      await api.request("DELETE", `/releases/assets/${asset.id}`);
+    }
     for (const name of readdirSync(assetsDir).sort()) {
-      // A re-run replaces the files of the draft.
-      for (const asset of release.assets.filter((a) => a.name === name)) {
-        await api.request("DELETE", `/releases/assets/${asset.id}`);
-      }
       const url = new URL(release.upload_url.replace(/\{.*\}$/, ""));
       url.searchParams.set("name", name);
       const response = await fetch(url, {

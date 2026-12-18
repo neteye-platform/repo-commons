@@ -106,6 +106,7 @@ export async function run({
   repoDir,
   draft = false,
   dryRun = false,
+  appSlug,
   apiUrl = "https://api.github.com",
   graphqlUrl = "https://api.github.com",
   output = () => {},
@@ -152,12 +153,14 @@ export async function run({
   const api = client({ token, repository, apiUrl });
   const head = execFileSync("git", ["-C", repoDir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   let releases = await api.paginate("/releases");
+  let created;
   let failure;
   // A draft of the pushed commit means a re-run, and createReleases would add a
   // second draft with the same tag.
   if (!releases.some((r) => r.draft && r.target_commitish === head)) {
     try {
-      await (await manifest()).createReleases();
+      // Can be the release of an earlier merge whose run failed.
+      created = (await (await manifest()).createReleases()).find(Boolean);
     } catch (error) {
       // On a re-run release-please finds the published release and fixes the labels.
       if (!(error instanceof Errors.DuplicateReleaseError)) {
@@ -167,7 +170,12 @@ export async function run({
     releases = await api.paginate("/releases");
   }
   // Found again from the list, so a failure after the creation keeps the release.
-  const found = pickRelease(releases, head, draft ? new Set(reachableTags(repoDir)) : new Set());
+  const found = pickRelease(releases, {
+    own: (r) => r.target_commitish === head || r.id === created?.id,
+    reachable: draft ? new Set(reachableTags(repoDir)) : new Set(),
+    // Drafts made by hand or by another tool are not ours to publish.
+    author: appSlug && `${appSlug}[bot]`,
+  });
   const release = found?.release;
   const version = release && versionOf(release.tag_name);
   if (release) {
@@ -216,6 +224,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     repoDir: required("REPO_DIR"),
     draft: process.env.DRAFT === "true",
     dryRun: process.env.DRY_RUN === "true",
+    appSlug: process.env.APP_SLUG || undefined,
     apiUrl: process.env.GITHUB_API_URL || undefined,
     // release-please appends /graphql itself.
     graphqlUrl: process.env.GITHUB_GRAPHQL_URL?.replace(/\/graphql$/, "") || undefined,
