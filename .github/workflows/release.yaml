@@ -45,7 +45,7 @@
 #     every branch and `maintenance` for maintenance branches. Both take
 #     release-please manifest options; objects merge, lists and scalars
 #     replace, null removes a central option. Unknown and deprecated options
-#     fail the run.
+#     fail the run, and so does `draft`: the assets input sets it.
 #   - The release type comes from the repository files (see `detect` in
 #     defaults.yaml) unless the override sets `release-type`.
 #   - The version is kept in .github/release-please-manifest.json, one per
@@ -60,8 +60,11 @@
 #     listed; lock file maintenance gets one fixed row.
 #   - The jobs that change the releases or the release pull request take a
 #     lock for the whole repository, so main and maintenance runs queue.
-#   - A draft left by a failed run is built, uploaded and published by the
-#     next run, or by re-running the failed jobs.
+#   - The build runs in a job without the App token. The files go to the
+#     publish job as a workflow artifact.
+#   - A draft left by a failed run is built, uploaded and published by
+#     re-running the failed jobs, or by the next run on a branch that contains
+#     its tag, the oldest draft first.
 #
 # Secrets: the workflow uses the NETEYE_APP_CLIENT_ID variable and the
 #   NETEYE_APP_PRIVATE_KEY secret of the NetEye Steward GitHub App. Its token
@@ -188,7 +191,7 @@ jobs:
     if: >-
       !cancelled() && !inputs.dry-run && (
         (needs.release-please.outputs.pr_number != '' && needs.release-please.outputs.pr_base_tag != '') ||
-        (needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.previous_tag != '')
+        (needs.release-please.outputs.release_id != '' && needs.release-please.outputs.previous_tag != '')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -228,7 +231,7 @@ jobs:
           persist-credentials: false
 
       - name: Update the release notes
-        if: needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.previous_tag != ''
+        if: needs.release-please.outputs.release_id != '' && needs.release-please.outputs.previous_tag != ''
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
           READ_TOKEN: ${{ github.token }}
@@ -248,16 +251,16 @@ jobs:
           PR_NUMBER: ${{ needs.release-please.outputs.pr_number }}
         run: node repo-commons/.github/release/deps.mjs
 
-  # Runs even when release-please failed after creating the draft.
-  publish:
-    name: Publish Release
+  # The build runs in its own job without the App token, so the build code
+  # cannot reach the steps that use it.
+  build:
+    name: Build Release Files
     needs: release-please
     if: ${{ !cancelled() && !inputs.dry-run && needs.release-please.outputs.draft == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.release-please.outputs.tag_name }}
+    permissions:
+      contents: read
     steps:
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,7 +272,6 @@ jobs:
         if: hashFiles('mise.toml', '.mise.toml', 'mise/config.toml', '.tool-versions') != ''
         uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
 
-      # The build runs before the App token exists, so it cannot use it.
       - name: Build release files
         if: inputs.build-command != ''
         shell: bash
@@ -278,26 +280,19 @@ jobs:
           VERSION: ${{ needs.release-please.outputs.version }}
         run: bash -euo pipefail -c "$BUILD_COMMAND"
 
-      - name: Generate GitHub App token
-        id: generate-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.NETEYE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.NETEYE_APP_PRIVATE_KEY }}
-          permission-contents: write
-
-      - name: Upload release files
-        if: inputs.assets != ''
+      - name: Collect release files
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           ASSETS: ${{ inputs.assets }}
+          STAGE: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
           shopt -s nullglob globstar
-          files=()
-          # read trims the spaces around each pattern.
-          while read -r pattern; do
+          mkdir -p "$STAGE"
+          declare -A seen
+          # Empty IFS keeps the spaces inside a pattern; read trims the outer ones.
+          IFS=
+          while IFS=$' \t' read -r pattern; do
             [[ -z "$pattern" ]] && continue
             # shellcheck disable=SC2206 # the glob must expand
             matches=($pattern)
@@ -305,27 +300,45 @@ jobs:
               echo "::error::No file matches the asset pattern '$pattern'."
               exit 1
             fi
-            files+=("${matches[@]}")
+            for file in "${matches[@]}"; do
+              name="${file##*/}"
+              if [[ ! -f "$file" ]]; then
+                echo "::error::The asset '$file' is not a file."
+                exit 1
+              elif [[ -n "${seen[$name]:-}" && "${seen[$name]}" != "$file" ]]; then
+                echo "::error::The assets '${seen[$name]}' and '$file' have the same name."
+                exit 1
+              fi
+              seen[$name]="$file"
+              cp -- "$file" "$STAGE/"
+            done
           done <<<"$ASSETS"
-          # --clobber: a re-run replaces the files of the draft.
-          gh release upload "$TAG" "${files[@]}" --clobber
 
-      # Latest is decided by the latest job, under the release lock.
-      - name: Publish the draft release
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: gh release edit "$TAG" --draft=false --latest=false
+      # Kept for a week, so re-running the failed publish job finds the files.
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets
+          if-no-files-found: error
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 7
 
-  latest:
-    name: Mark Latest Release
-    needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+  publish:
+    name: Publish Release
+    needs: [release-please, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     concurrency:
       group: release-${{ github.repository }}
       cancel-in-progress: false
       queue: max
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      RELEASE_ID: ${{ needs.release-please.outputs.release_id }}
     steps:
       - name: Generate GitHub App token
         id: generate-token
@@ -354,6 +367,26 @@ jobs:
       - name: Install dependencies
         working-directory: repo-commons/.github/release
         run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Download release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+
+      # Under the lock: another run can have published the draft meanwhile.
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .draft)" != "true" ]]; then
+            echo "::notice::Release $TAG is already published."
+            exit 0
+          fi
+          # --clobber: a re-run replaces the files of the draft.
+          gh release upload "$TAG" release-assets/* --clobber
+          gh release edit "$TAG" --draft=false --latest=false
 
       - name: Mark the highest stable release as latest
         working-directory: repo-commons/.github/release

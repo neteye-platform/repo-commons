@@ -129,6 +129,11 @@ describe("defaults.yaml", () => {
     assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), /must stay false/);
   });
 
+  it("leaves the draft option to the assets input", () => {
+    const dir = repo({ ".github/release-please.yaml": "maintenance:\n  draft: true\n" });
+    assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), /set by the assets input/);
+  });
+
   it("makes the release a draft when files are attached", () => {
     assert.equal(loadConfig({ repoDir: repo(), maintenance: false, draft: true }).draft, true);
   });

@@ -57,9 +57,11 @@ export async function run({ token, readToken, repository, repoDir, baseRef, head
     console.log(`  ${row.name}: ${row.from || "-"} -> ${row.to || "-"}`);
   }
 
+  // A new head comes from a push, and the run of that push writes its table.
+  // An edited body only gets the table again.
   const current = (await api.request("GET", path)).data;
-  if (current.body !== before.body || current.head?.sha !== before.head?.sha) {
-    console.log(`::notice::${path} changed during the extraction; the next run writes the table.`);
+  if (current.head?.sha !== before.head?.sha) {
+    console.log(`::notice::${path} has a new head; the run of that push writes the table.`);
     return { rows, body: current.body };
   }
   const body = rewrite(current.body ?? "", rows, { pullRequest: Boolean(pullRequest) });

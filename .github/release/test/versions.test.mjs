@@ -27,6 +27,10 @@ describe("highestTag", () => {
     assert.equal(highestTag(["v0.9.0", "v1.0.0-rc.1"], true).tag, "v1.0.0-rc.1");
   });
 
+  it("accepts build metadata", () => {
+    assert.deepEqual(highestTag(["v1.2.2", "v1.2.3+build.5"], true), { tag: "v1.2.3+build.5", version: "1.2.3+build.5" });
+  });
+
   it("returns nothing without release tags", () => {
     assert.equal(highestTag([], true), undefined);
   });

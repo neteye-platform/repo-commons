@@ -14,10 +14,10 @@ import {
   getVersioningStrategyTypes,
   setLogger,
 } from "release-please";
-import { buildConfig, merge, readOverride, readYaml, toManifestConfig, validate } from "./lib/config.mjs";
+import { OVERRIDE_PATH, buildConfig, merge, readOverride, readYaml, toManifestConfig, validate } from "./lib/config.mjs";
 import { client } from "./lib/github.mjs";
 import { syncLatest } from "./lib/latest.mjs";
-import { currentRelease } from "./lib/versions.mjs";
+import { currentRelease, highestBelow, reachableTags, versionOf } from "./lib/versions.mjs";
 
 // Virtual: release-please asks for it and gets the merged configuration.
 const CONFIG_FILE = "release-please-config.json";
@@ -26,7 +26,12 @@ export const MANIFEST_FILE = ".github/release-please-manifest.json";
 
 export function loadConfig({ repoDir, maintenance, draft = false }) {
   const defaults = readYaml(join(dirname(fileURLToPath(import.meta.url)), "defaults.yaml"));
-  const config = buildConfig({ defaults, override: readOverride(repoDir), repoDir, maintenance });
+  const override = readOverride(repoDir);
+  // The publish job publishes every draft, so only the assets input makes one.
+  if ([override.config, override.maintenance].some((layer) => layer && "draft" in layer)) {
+    throw new Error(`${OVERRIDE_PATH}: "draft" is set by the assets input of the workflow`);
+  }
+  const config = buildConfig({ defaults, override, repoDir, maintenance });
   return validate(draft ? merge(config, { draft: true }) : config, configSchema, {
     "release-type": getReleaserTypes(),
     versioning: getVersioningStrategyTypes(),
@@ -90,7 +95,8 @@ export async function run({
 }) {
   const maintenance = targetBranch !== defaultBranch;
   const config = loadConfig({ repoDir, maintenance, draft });
-  const previous = currentRelease(repoDir, config["include-v-in-tag"] !== false);
+  const includeV = config["include-v-in-tag"] !== false;
+  const previous = currentRelease(repoDir, includeV);
   console.log(`Branch ${targetBranch} (${maintenance ? "maintenance" : "default"}), current tag: ${previous?.tag ?? "none"}`);
   console.log(`Configuration:\n${JSON.stringify(config, null, 2)}`);
 
@@ -123,16 +129,30 @@ export async function run({
   }
 
   const api = client({ token, repository, apiUrl });
-  let release = (await (await manifest()).createReleases()).find(Boolean);
-  const created = Boolean(release);
+  // Known before createReleases, so a draft it created is found if it fails later.
+  const candidates = (await (await manifest()).buildReleases()).map((r) => r.tag.toString());
+  let release;
+  let created = false;
+  let failure;
+  try {
+    release = (await (await manifest()).createReleases()).find(Boolean);
+    created = Boolean(release);
+  } catch (error) {
+    // On a re-run release-please finds the release it created before.
+    if (!(error instanceof Errors.DuplicateReleaseError)) {
+      failure = error;
+    }
+  }
   if (release) {
     console.log(`Created release ${release.tagName}${release.draft ? " (draft)" : ""}: ${release.url}`);
-  } else if (previous) {
-    // A draft left by a failed run: publish it now.
-    const pending = (await api.paginate("/releases")).find((r) => r.draft && r.tag_name === previous.tag);
+  } else if (draft) {
+    // A draft left by this or an earlier run: publish it now, the oldest first.
+    const tags = new Set([...reachableTags(repoDir), ...candidates]);
+    const pending = (await api.paginate("/releases")).findLast((r) => r.draft && tags.has(r.tag_name));
     if (pending) {
       console.log(`Found the unpublished draft release ${pending.tag_name}.`);
-      release = { id: pending.id, tagName: pending.tag_name, version: previous.version, draft: true };
+      release = { id: pending.id, tagName: pending.tag_name, version: versionOf(pending.tag_name), draft: true };
+      created = candidates.includes(pending.tag_name);
     }
   }
   // Written now, so a failure in the pull request step still publishes the release.
@@ -142,8 +162,11 @@ export async function run({
     version: release?.version ?? "",
     release_id: String(release?.id ?? ""),
     draft: String(Boolean(release?.draft)),
-    previous_tag: created ? (previous?.tag ?? "") : "",
+    previous_tag: (release?.version && highestBelow(reachableTags(repoDir), release.version, includeV)?.tag) || "",
   });
+  if (failure) {
+    throw failure;
+  }
 
   await syncLatest(api);
   const pullRequest = (await (await manifest()).createPullRequests()).find((pr) => pr?.number > 0);
