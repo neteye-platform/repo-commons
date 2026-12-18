@@ -33,7 +33,10 @@ function byVersion(a, b) {
 // The own release, else the lowest unpublished draft whose tag is on the
 // branch. A draft of a tag that also has a published release is a leftover of
 // a failed run. Only releases of `author` count, when it is set.
-export function pickRelease(releases, { own: isOwn, reachable, author }) {
+// Own: it targets the pushed commit, createReleases returned it, or its tag is
+// a candidate of this run, when createReleases failed after the creation.
+export function pickRelease(releases, { head, createdId, candidates = [], reachable, author }) {
+  const isOwn = (r) => r.target_commitish === head || r.id === createdId || candidates.includes(r.tag_name);
   const published = new Set(releases.filter((r) => !r.draft).map((r) => r.tag_name));
   const ours = releases.filter((r) => versionOf(r.tag_name) && (!author || r.author?.login === author));
   const open = (r) => r.draft && !published.has(r.tag_name);

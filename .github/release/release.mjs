@@ -173,7 +173,9 @@ export async function run({
   }
   // Found again from the list, so a failure after the creation keeps the release.
   const found = pickRelease(releases, {
-    own: (r) => r.target_commitish === head || r.id === created?.id || candidates.includes(r.tag_name),
+    head,
+    createdId: created?.id,
+    candidates,
     reachable: draft ? new Set(reachableTags(repoDir)) : new Set(),
     // Drafts made by hand or by another tool are not ours to publish.
     author: appSlug && `${appSlug}[bot]`,

@@ -87,7 +87,7 @@ describe("pickRelease", () => {
   ];
   const reachable = new Set(["v0.9.0", "v1.0.0", "v1.0.1", "v1.0.2", "v1.0.3"]);
   const pick = (head, options = {}) =>
-    pickRelease(releases, { own: (r) => r.target_commitish === head, reachable, author: "steward[bot]", ...options });
+    pickRelease(releases, { head, reachable, author: "steward[bot]", ...options });
 
   it("prefers the published release of the pushed commit over a leftover draft", () => {
     assert.deepEqual(pick("b"), { release: releases[2], own: true });
@@ -95,6 +95,16 @@ describe("pickRelease", () => {
 
   it("takes a draft of the pushed commit and ignores tags without a version", () => {
     assert.deepEqual([pick("e").release.tag_name, pick("e").own], ["v1.0.4", true]);
+  });
+
+  it("takes the release of an earlier merge that this run created", () => {
+    // The tag is new, so it is not in the clone yet.
+    const created = [...releases, { id: 10, tag_name: "v1.1.0", target_commitish: "old", draft: true, author: app }];
+    const own = (options) => pickRelease(created, { head: "x", reachable, author: "steward[bot]", ...options });
+    assert.deepEqual(own({ createdId: 10 }), { release: created[9], own: true });
+    // createReleases failed on the labels and returned nothing.
+    assert.deepEqual(own({ candidates: ["v1.1.0"] }), { release: created[9], own: true });
+    assert.equal(own({}).release.id, 5);
   });
 
   it("otherwise takes the lowest pending draft of the App on the branch", () => {
