@@ -78,7 +78,7 @@ describe("readOverride", () => {
 describe("validate", () => {
   // Same shape as the release-please schema: the root properties are `true`.
   const schema = {
-    properties: { draft: true, "release-as": true, "release-type": true, "include-component-in-tag": true },
+    properties: { draft: true, "release-as": true, "release-type": true, "include-component-in-tag": true, "force-tag-creation": true },
     definitions: {
       ReleaserConfigOptions: {
         properties: {
@@ -89,23 +89,26 @@ describe("validate", () => {
     },
   };
 
+  const fixed = { "include-component-in-tag": false, "force-tag-creation": true };
+
   it("accepts known options and values", () => {
-    assert.doesNotThrow(() => validate({ draft: true, "release-type": "rust", "include-component-in-tag": false }, schema, { "release-type": ["rust"] }));
+    assert.doesNotThrow(() => validate({ draft: true, "release-type": "rust", ...fixed }, schema, { "release-type": ["rust"] }));
   });
 
   it("rejects unknown, deprecated and package options", () => {
-    assert.throws(() => validate({ drafts: true }, schema), /unknown option "drafts"/);
+    assert.throws(() => validate({ ...fixed, drafts: true }, schema), /unknown option "drafts"/);
     assert.throws(() => validate({ "release-as": "1.0.0" }, schema), /deprecated option "release-as"/);
     assert.throws(() => validate({ packages: {} }, schema), /unknown option "packages"/);
   });
 
-  it("keeps the component out of the tags", () => {
-    assert.throws(() => validate({ "include-component-in-tag": true }, schema), /must stay false/);
-    assert.throws(() => validate({}, schema), /must stay false/);
+  it("keeps the fixed options", () => {
+    assert.throws(() => validate({ ...fixed, "include-component-in-tag": true }, schema), /must stay false/);
+    assert.throws(() => validate({ ...fixed, "force-tag-creation": false }, schema), /must stay true/);
+    assert.throws(() => validate({}, schema), /"include-component-in-tag" must stay false/);
   });
 
   it("rejects values the installed release-please does not offer", () => {
-    assert.throws(() => validate({ "release-type": "cobol" }, schema, { "release-type": ["rust"] }), /invalid value/);
+    assert.throws(() => validate({ ...fixed, "release-type": "cobol" }, schema, { "release-type": ["rust"] }), /invalid value/);
   });
 });
 
@@ -124,9 +127,11 @@ describe("defaults.yaml", () => {
     assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), /deprecated option "release-as"/);
   });
 
-  it("rejects an override that removes include-component-in-tag", () => {
-    const dir = repo({ ".github/release-please.yaml": "config:\n  include-component-in-tag: null\n" });
-    assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), /must stay false/);
+  it("rejects an override that removes a fixed option", () => {
+    for (const key of ["include-component-in-tag", "force-tag-creation"]) {
+      const dir = repo({ ".github/release-please.yaml": `config:\n  ${key}: null\n` });
+      assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), new RegExp(`"${key}" must stay`));
+    }
   });
 
   it("leaves the draft option to the assets input", () => {

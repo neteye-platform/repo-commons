@@ -72,6 +72,11 @@ export function isDeprecated(schema, key) {
   return /\[DEPRECATED\]/i.test(describe(schema, key));
 }
 
+// A missing key fails too, because the release-please default differs.
+// - include-component-in-tag: one package per repository, so no component in tags.
+// - force-tag-creation: the build checks out the tag of the draft.
+const FIXED = { "include-component-in-tag": false, "force-tag-creation": true };
+
 // Fails on keys that the installed release-please does not know or deprecates.
 // `known` maps an option to the values the installed release-please accepts.
 export function validate(config, schema, known = {}) {
@@ -86,10 +91,10 @@ export function validate(config, schema, known = {}) {
       errors.push(`invalid value for "${key}": ${JSON.stringify(value)}`);
     }
   }
-  // One package per repository: tags never carry a component name. A missing
-  // key counts too, because release-please defaults it to true.
-  if (config["include-component-in-tag"] !== false) {
-    errors.push('"include-component-in-tag" must stay false');
+  for (const [key, value] of Object.entries(FIXED)) {
+    if (config[key] !== value) {
+      errors.push(`"${key}" must stay ${value}`);
+    }
   }
   if (errors.length > 0) {
     throw new Error(`invalid release-please configuration:\n  ${errors.join("\n  ")}`);

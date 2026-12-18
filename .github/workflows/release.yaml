@@ -46,6 +46,7 @@
 #     release-please manifest options; objects merge, lists and scalars
 #     replace, null removes a central option. Unknown and deprecated options
 #     fail the run, and so does `draft`: the assets input sets it.
+#     `include-component-in-tag` stays false and `force-tag-creation` true.
 #   - The release type comes from the repository files (see `detect` in
 #     defaults.yaml) unless the override sets `release-type`.
 #   - The version is kept in .github/release-please-manifest.json, one per
