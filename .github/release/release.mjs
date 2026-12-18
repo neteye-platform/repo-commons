@@ -152,14 +152,22 @@ export async function run({
 
   const api = client({ token, repository, apiUrl });
   const head = execFileSync("git", ["-C", repoDir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  // Drafts made by hand or by another tool are not ours to publish.
+  const author = appSlug && `${appSlug}[bot]`;
+  const isOurs = (r) => !author || r.author?.login === author;
+  let failure;
   // Known before createReleases, which can create a release and then fail.
-  const candidates = (await (await manifest()).buildReleases()).map((r) => r.tag.toString());
+  let candidates = [];
+  try {
+    candidates = (await (await manifest()).buildReleases()).map((r) => r.tag.toString());
+  } catch (error) {
+    failure = error;
+  }
   let releases = await api.paginate("/releases");
   let created;
-  let failure;
   // A draft of the pushed commit means a re-run, and createReleases would add a
   // second draft with the same tag.
-  if (!releases.some((r) => r.draft && r.target_commitish === head)) {
+  if (!failure && !releases.some((r) => r.draft && r.target_commitish === head && isOurs(r))) {
     try {
       // Can be the release of an earlier merge whose run failed.
       created = (await (await manifest()).createReleases()).find(Boolean);
@@ -172,13 +180,13 @@ export async function run({
     releases = await api.paginate("/releases");
   }
   // Found again from the list, so a failure after the creation keeps the release.
+  // A failure also leaves an earlier draft to publish.
   const found = pickRelease(releases, {
     head,
     createdId: created?.id,
     candidates,
     reachable: draft ? new Set(reachableTags(repoDir)) : new Set(),
-    // Drafts made by hand or by another tool are not ours to publish.
-    author: appSlug && `${appSlug}[bot]`,
+    author,
   });
   const release = found?.release;
   const version = release && versionOf(release.tag_name);

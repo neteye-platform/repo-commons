@@ -17,9 +17,8 @@ config:
   make-latest: false
   # Draft releases still get their tag, so the next run finds them.
   force-tag-creation: true
-  # Commits that only touch these directories do not trigger a release.
-  exclude-paths:
-    - .github
+  # Every type releases except the hidden ones. Renovate gives pre-commit
+  # updates the `ci` type, so they do not release.
   changelog-sections:
     - type: feat
       section: Features
@@ -33,19 +32,15 @@ config:
       section: Miscellaneous Chores
     - type: docs
       section: Documentation
-      hidden: true
     - type: style
       section: Styles
-      hidden: true
     - type: refactor
       section: Code Refactoring
-      hidden: true
     - type: test
       section: Tests
       hidden: true
     - type: build
       section: Build System
-      hidden: true
     - type: ci
       section: Continuous Integration
       hidden: true

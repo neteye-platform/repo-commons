@@ -57,8 +57,10 @@
 #     without "v" need `include-v-in-tag: false`; the run fails otherwise.
 #   - Maintenance branches release patch versions only: the central
 #     `maintenance` layer comes after the repository `config`.
-#   - Commits that change only .github/ do not release. So a `Release-As:`
-#     footer must be in a commit that changes other files too.
+#   - Every commit type releases except `ci` and `test`, whatever files it
+#     changes. Renovate gives pre-commit updates the `ci` type. To release with
+#     no change, merge a pull request with an empty `fix:` commit; add a
+#     `Release-As: x.y.z` footer to choose the version.
 #   - The highest stable release is marked as latest, so a maintenance release
 #     never replaces it.
 #   - The `deps` entries of the release notes become a table of the changed
