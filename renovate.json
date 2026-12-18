@@ -5,7 +5,8 @@
     {
       "description": "Update release-please alone, so its contract test failures are reviewed on their own",
       "matchPackageNames": ["release-please"],
-      "groupName": "release-please"
+      "groupName": "release-please",
+      "minimumReleaseAge": "7 days"
     }
   ]
 }
