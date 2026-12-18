@@ -65,7 +65,7 @@
 #     publish job as a workflow artifact.
 #   - A draft left by a failed run is built, uploaded and published by
 #     re-running the failed jobs, or by the next run on a branch that contains
-#     its tag, the oldest draft first.
+#     its tag, the lowest version first.
 #
 # Secrets: the workflow uses the NETEYE_APP_CLIENT_ID variable and the
 #   NETEYE_APP_PRIVATE_KEY secret of the NetEye Steward GitHub App. Its token
@@ -381,6 +381,7 @@ jobs:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
           set -euo pipefail
+          shopt -s dotglob
           if [[ "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq .draft)" != "true" ]]; then
             echo "::notice::Release $TAG is already published."
             exit 0

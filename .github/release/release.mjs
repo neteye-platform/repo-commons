@@ -14,6 +14,7 @@ import {
   getVersioningStrategyTypes,
   setLogger,
 } from "release-please";
+import semver from "semver";
 import { OVERRIDE_PATH, buildConfig, merge, readOverride, readYaml, toManifestConfig, validate } from "./lib/config.mjs";
 import { client } from "./lib/github.mjs";
 import { syncLatest } from "./lib/latest.mjs";
@@ -146,9 +147,11 @@ export async function run({
   if (release) {
     console.log(`Created release ${release.tagName}${release.draft ? " (draft)" : ""}: ${release.url}`);
   } else if (draft) {
-    // A draft left by this or an earlier run: publish it now, the oldest first.
+    // A draft left by this or an earlier run: publish it now, the lowest version first.
     const tags = new Set([...reachableTags(repoDir), ...candidates]);
-    const pending = (await api.paginate("/releases")).findLast((r) => r.draft && tags.has(r.tag_name));
+    const pending = (await api.paginate("/releases"))
+      .filter((r) => r.draft && tags.has(r.tag_name) && versionOf(r.tag_name))
+      .sort((a, b) => semver.compare(versionOf(a.tag_name), versionOf(b.tag_name)))[0];
     if (pending) {
       console.log(`Found the unpublished draft release ${pending.tag_name}.`);
       release = { id: pending.id, tagName: pending.tag_name, version: versionOf(pending.tag_name), draft: true };
