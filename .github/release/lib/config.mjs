@@ -60,6 +60,18 @@ export function buildConfig({ defaults, override, repoDir, maintenance }) {
   return layers.reduce((config, layer) => merge(config, layer ?? {}), {});
 }
 
+// The root properties of the schema can be `true`; the package options are
+// described in the definitions.
+export function describe(schema, key) {
+  const root = schema.properties?.[key];
+  const definition = Object.values(schema.definitions ?? {}).find((d) => d.properties?.[key])?.properties[key];
+  return (typeof root === "object" && root.description) || definition?.description || "";
+}
+
+export function isDeprecated(schema, key) {
+  return /\[DEPRECATED\]/i.test(describe(schema, key));
+}
+
 // Fails on keys that the installed release-please does not know or deprecates.
 // `known` maps an option to the values the installed release-please accepts.
 export function validate(config, schema, known = {}) {
@@ -68,11 +80,15 @@ export function validate(config, schema, known = {}) {
   for (const [key, value] of Object.entries(config)) {
     if (key === "packages" || key === "$schema" || !(key in properties)) {
       errors.push(`unknown option "${key}"`);
-    } else if (/\[DEPRECATED\]/i.test(properties[key].description ?? "")) {
-      errors.push(`deprecated option "${key}": ${properties[key].description}`);
+    } else if (isDeprecated(schema, key)) {
+      errors.push(`deprecated option "${key}": ${describe(schema, key)}`);
     } else if (known[key] && !known[key].includes(value)) {
       errors.push(`invalid value for "${key}": ${JSON.stringify(value)}`);
     }
+  }
+  // One package per repository: tags never carry a component name.
+  if (config["include-component-in-tag"]) {
+    errors.push('"include-component-in-tag" must stay false');
   }
   if (errors.length > 0) {
     throw new Error(`invalid release-please configuration:\n  ${errors.join("\n  ")}`);

@@ -1,16 +1,20 @@
 import { execFileSync } from "node:child_process";
 import semver from "semver";
 
-export function tagPattern(includeV) {
-  return includeV ? /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/ : /^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+const VERSION = String.raw`(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)`;
+
+// includeV: true or false follows include-v-in-tag, undefined accepts both.
+export function versionOf(tag, includeV) {
+  const prefix = includeV === undefined ? "v?" : includeV ? "v" : "";
+  const version = new RegExp(`^${prefix}${VERSION}$`).exec(tag)?.[1];
+  return version && semver.valid(version) ? version : undefined;
 }
 
 export function highestTag(tags, includeV) {
-  const pattern = tagPattern(includeV);
   let best;
   for (const tag of tags) {
-    const version = pattern.exec(tag)?.[1];
-    if (version && semver.valid(version) && (!best || semver.gt(version, best.version))) {
+    const version = versionOf(tag, includeV);
+    if (version && (!best || semver.gt(version, best.version))) {
       best = { tag, version };
     }
   }

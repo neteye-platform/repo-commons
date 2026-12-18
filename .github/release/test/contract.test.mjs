@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { GitHub, Manifest } from "release-please";
 import semver from "semver";
-import { run } from "../release.mjs";
+import { MANIFEST_FILE, run } from "../release.mjs";
 import { SNAPSHOT, snapshot } from "./snapshot.mjs";
 
 describe("release-please contract", () => {
@@ -43,7 +43,14 @@ describe("release-please contract", () => {
 
     const result = await run({ token, repository, targetBranch: defaultBranch, defaultBranch, repoDir, dryRun: true });
     assert.ok(result.previous, `${repository} needs at least one release tag`);
-    assert.deepEqual(result.warnings, []);
+    // Release types list optional files; a missing one is expected.
+    assert.deepEqual(
+      result.warnings.filter((warning) => !/^file \S+ did not exist$/.test(warning)),
+      [],
+    );
+    for (const files of result.changedFiles) {
+      assert.ok(files.includes(MANIFEST_FILE), `the release pull request changes ${MANIFEST_FILE}`);
+    }
     for (const pullRequest of result.pullRequests) {
       const version = /release (\S+)$/.exec(pullRequest.title.toString())?.[1];
       assert.ok(semver.gt(version, result.previous.version), `${version} > ${result.previous.version}`);

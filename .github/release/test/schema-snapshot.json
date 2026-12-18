@@ -34,7 +34,7 @@
     "pull-request-footer": "supported",
     "pull-request-header": "supported",
     "pull-request-title-pattern": "supported",
-    "release-as": "supported",
+    "release-as": "deprecated",
     "release-label": "supported",
     "release-search-depth": "supported",
     "release-type": "supported",

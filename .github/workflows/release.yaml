@@ -15,46 +15,27 @@
 #     release:
 #       uses: neteye-platform/repo-commons/.github/workflows/release.yaml@main
 #       secrets: inherit
+#       # Only for repositories that attach files to the release:
+#       with:
+#         build-command: mvn -B package
+#         assets: |
+#           target/*.jar
+#           target/SHA256SUMS
 #
-# Repositories that publish files make the release a draft, upload the files,
-# then publish it:
-#
-#   # .github/release-please.yaml
-#   config:
-#     draft: true
-#
-#   jobs:
-#     release:
-#       uses: neteye-platform/repo-commons/.github/workflows/release.yaml@main
-#       secrets: inherit
-#     publish:
-#       needs: release
-#       if: needs.release.outputs.release_created == 'true'
-#       runs-on: ubuntu-latest
-#       steps:
-#         - uses: actions/create-github-app-token@... # with permission-contents: write
-#         - uses: actions/checkout@...
-#           with:
-#             ref: ${{ needs.release.outputs.tag_name }}
-#         - run: make dist
-#         - env:
-#             GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-#             TAG: ${{ needs.release.outputs.tag_name }}
-#             LATEST: ${{ needs.release.outputs.latest }}
-#           run: |
-#             gh release upload "$TAG" dist/*
-#             gh release edit "$TAG" --draft=false --latest="$LATEST"
-#
-# Input:
-#   dry-run: only log the release and the pull request that would be created
-#            (optional, default false).
+# Inputs (all optional):
+#   build-command: command that builds the release files, run in bash at the
+#                  release tag. Tools listed in a mise configuration of the
+#                  repository are installed first.
+#   assets:        files to attach to the release, one glob per line. When set,
+#                  the release is created as a draft and published only after
+#                  every glob matched a file and the files are uploaded.
+#   dry-run:       only log the release and the pull request that would be
+#                  created (default false).
 #
 # Outputs:
 #   release_created: "true" when this run created a release.
-#   tag_name, version: tag and version of the created release.
-#   draft:           "true" when the created release is a draft.
-#   latest:          "true" when the created release is the highest stable
-#                    version, so it must be marked as latest when published.
+#   tag_name:        tag of the created release.
+#   version:         version of the created release.
 #   pr_number:       number of the open release pull request, if any.
 #
 # Behaviour:
@@ -67,9 +48,9 @@
 #     fail the run.
 #   - The release type comes from the repository files (see `detect` in
 #     defaults.yaml) unless the override sets `release-type`.
-#   - The current version is the highest version tag reachable from the
-#     branch, so existing tags work and maintenance branches stay separate.
-#     No release-please file is committed in the consuming repository.
+#   - The version is kept in .github/release-please-manifest.json, one per
+#     branch. Without it the version is the highest version tag reachable from
+#     the branch, and the next release pull request creates the file.
 #   - Maintenance branches release patch versions only.
 #   - The highest stable release is marked as latest, so a maintenance release
 #     never replaces it.
@@ -77,6 +58,10 @@
 #     direct dependencies, from two Renovate extractions. GitHub Actions,
 #     pre-commit hooks, files in .github/ and transitive dependencies are not
 #     listed; lock file maintenance gets one fixed row.
+#   - The jobs that change the releases or the release pull request take a
+#     lock for the whole repository, so main and maintenance runs queue.
+#   - A draft left by a failed run is built, uploaded and published by the
+#     next run, or by re-running the failed jobs.
 #
 # Secrets: the workflow uses the NETEYE_APP_CLIENT_ID variable and the
 #   NETEYE_APP_PRIVATE_KEY secret of the NetEye Steward GitHub App. Its token
@@ -88,6 +73,16 @@ name: Release
 on:
   workflow_call:
     inputs:
+      build-command:
+        description: "Command that builds the release files, run at the release tag."
+        required: false
+        type: string
+        default: ""
+      assets:
+        description: "Files to attach to the release, one glob per line."
+        required: false
+        type: string
+        default: ""
       dry-run:
         description: "Only log what would be released."
         required: false
@@ -99,16 +94,10 @@ on:
         value: ${{ jobs.release-please.outputs.release_created }}
       tag_name:
         description: "Tag of the created release."
-        value: ${{ jobs.release-please.outputs.tag_name }}
+        value: ${{ jobs.release-please.outputs.release_created == 'true' && jobs.release-please.outputs.tag_name || '' }}
       version:
         description: "Version of the created release."
-        value: ${{ jobs.release-please.outputs.version }}
-      draft:
-        description: "\"true\" when the created release is a draft."
-        value: ${{ jobs.release-please.outputs.draft }}
-      latest:
-        description: "\"true\" when the created release must be marked as latest."
-        value: ${{ jobs.release-please.outputs.latest }}
+        value: ${{ jobs.release-please.outputs.release_created == 'true' && jobs.release-please.outputs.version || '' }}
       pr_number:
         description: "Number of the open release pull request."
         value: ${{ jobs.release-please.outputs.pr_number }}
@@ -122,18 +111,16 @@ jobs:
     if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # One run per branch at a time; release-please works on the branch head,
-    # so a queued run replacing an older one loses nothing.
     concurrency:
-      group: release-please-${{ github.repository }}-${{ github.ref_name }}
+      group: release-${{ github.repository }}
       cancel-in-progress: false
+      queue: max
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
       release_id: ${{ steps.release.outputs.release_id }}
       draft: ${{ steps.release.outputs.draft }}
-      latest: ${{ steps.release.outputs.latest }}
       previous_tag: ${{ steps.release.outputs.previous_tag }}
       pr_number: ${{ steps.release.outputs.pr_number }}
       pr_base_tag: ${{ steps.release.outputs.pr_base_tag }}
@@ -148,7 +135,7 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
 
-      # Full history and tags: the current version is read from the tags.
+      # Full history and tags: the version can come from the tags.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -184,6 +171,7 @@ jobs:
           TARGET_BRANCH: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REPO_DIR: ${{ github.workspace }}/repository
+          DRAFT: ${{ inputs.assets != '' }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: node release.mjs
 
@@ -191,15 +179,16 @@ jobs:
     name: Dependency Table
     needs: release-please
     if: >-
-      !inputs.dry-run && (
+      !cancelled() && !inputs.dry-run && (
         (needs.release-please.outputs.pr_number != '' && needs.release-please.outputs.pr_base_tag != '') ||
         (needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.previous_tag != '')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
-      group: release-dependencies-${{ github.repository }}-${{ github.ref_name }}
+      group: release-${{ github.repository }}
       cancel-in-progress: false
+      queue: max
     # The workspace belongs to the runner user, not to the image user. In a
     # container github.workspace is the host path, so paths are relative.
     container:
@@ -235,6 +224,7 @@ jobs:
         if: needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.previous_tag != ''
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
           REPO_DIR: repository
           BASE_REF: ${{ needs.release-please.outputs.previous_tag }}
           HEAD_REF: ${{ needs.release-please.outputs.tag_name }}
@@ -242,11 +232,124 @@ jobs:
         run: node repo-commons/.github/release/deps.mjs
 
       - name: Update the release pull request
-        if: needs.release-please.outputs.pr_number != '' && needs.release-please.outputs.pr_base_tag != ''
+        if: ${{ !cancelled() && needs.release-please.outputs.pr_number != '' && needs.release-please.outputs.pr_base_tag != '' }}
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
           REPO_DIR: repository
           BASE_REF: ${{ needs.release-please.outputs.pr_base_tag }}
-          HEAD_REF: origin/${{ github.ref_name }}
           PR_NUMBER: ${{ needs.release-please.outputs.pr_number }}
         run: node repo-commons/.github/release/deps.mjs
+
+  # Runs even when release-please failed after creating the draft.
+  publish:
+    name: Publish Release
+    needs: release-please
+    if: ${{ !cancelled() && !inputs.dry-run && needs.release-please.outputs.draft == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+
+      - name: Install tools with mise
+        if: hashFiles('mise.toml', '.mise.toml', 'mise/config.toml', '.tool-versions') != ''
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+
+      # The build runs before the App token exists, so it cannot use it.
+      - name: Build release files
+        if: inputs.build-command != ''
+        shell: bash
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+
+      - name: Generate GitHub App token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.NETEYE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NETEYE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Upload release files
+        if: inputs.assets != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          ASSETS: ${{ inputs.assets }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob globstar
+          files=()
+          # read trims the spaces around each pattern.
+          while read -r pattern; do
+            [[ -z "$pattern" ]] && continue
+            # shellcheck disable=SC2206 # the glob must expand
+            matches=($pattern)
+            if [[ ${#matches[@]} -eq 0 ]]; then
+              echo "::error::No file matches the asset pattern '$pattern'."
+              exit 1
+            fi
+            files+=("${matches[@]}")
+          done <<<"$ASSETS"
+          # --clobber: a re-run replaces the files of the draft.
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+      # Latest is decided by the latest job, under the release lock.
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: gh release edit "$TAG" --draft=false --latest=false
+
+  latest:
+    name: Mark Latest Release
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Generate GitHub App token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.NETEYE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NETEYE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Checkout release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: repo-commons
+          sparse-checkout: .github/release
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: repo-commons/.github/release/.node-version
+          cache: npm
+          cache-dependency-path: repo-commons/.github/release/package-lock.json
+
+      - name: Install dependencies
+        working-directory: repo-commons/.github/release
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Mark the highest stable release as latest
+        working-directory: repo-commons/.github/release
+        env:
+          GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: node sync-latest.mjs

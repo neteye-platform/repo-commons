@@ -76,11 +76,16 @@ describe("readOverride", () => {
 });
 
 describe("validate", () => {
+  // Same shape as the release-please schema: the root properties are `true`.
   const schema = {
-    properties: {
-      draft: { type: "boolean" },
-      "release-as": { description: "[DEPRECATED] Use a Release-As commit." },
-      "release-type": {},
+    properties: { draft: true, "release-as": true, "release-type": true, "include-component-in-tag": true },
+    definitions: {
+      ReleaserConfigOptions: {
+        properties: {
+          draft: { type: "boolean" },
+          "release-as": { description: "[DEPRECATED] Use a Release-As commit." },
+        },
+      },
     },
   };
 
@@ -92,6 +97,10 @@ describe("validate", () => {
     assert.throws(() => validate({ drafts: true }, schema), /unknown option "drafts"/);
     assert.throws(() => validate({ "release-as": "1.0.0" }, schema), /deprecated option "release-as"/);
     assert.throws(() => validate({ packages: {} }, schema), /unknown option "packages"/);
+  });
+
+  it("keeps the component out of the tags", () => {
+    assert.throws(() => validate({ "include-component-in-tag": true }, schema), /must stay false/);
   });
 
   it("rejects values the installed release-please does not offer", () => {
@@ -107,6 +116,15 @@ describe("defaults.yaml", () => {
         assert.doesNotThrow(() => loadConfig({ repoDir: dir, maintenance }), `${file} maintenance=${maintenance}`);
       }
     }
+  });
+
+  it("rejects the deprecated options of the installed release-please", () => {
+    const dir = repo({ ".github/release-please.yaml": "config:\n  release-as: 2.0.0\n" });
+    assert.throws(() => loadConfig({ repoDir: dir, maintenance: false }), /deprecated option "release-as"/);
+  });
+
+  it("makes the release a draft when files are attached", () => {
+    assert.equal(loadConfig({ repoDir: repo(), maintenance: false, draft: true }).draft, true);
   });
 
   it("releases maintenance branches with patch versions only", () => {

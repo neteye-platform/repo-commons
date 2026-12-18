@@ -18,6 +18,10 @@ describe("highestTag", () => {
     assert.equal(highestTag(tags, false).tag, "1.0.10");
   });
 
+  it("accepts both formats without include-v-in-tag", () => {
+    assert.equal(highestTag(["v1.0.0", "1.2.0"]).tag, "1.2.0");
+  });
+
   it("ranks a pre-release below its release", () => {
     assert.equal(highestTag(["v1.0.0-rc.1", "v1.0.0"], true).tag, "v1.0.0");
     assert.equal(highestTag(["v0.9.0", "v1.0.0-rc.1"], true).tag, "v1.0.0-rc.1");
@@ -48,13 +52,18 @@ describe("currentRelease", () => {
 });
 
 describe("highestStable", () => {
-  it("skips drafts and pre-releases", () => {
+  it("skips drafts, pre-releases and pre-release versions", () => {
     const releases = [
       { id: 1, tag_name: "v1.1.8" },
       { id: 2, tag_name: "v1.0.14" },
       { id: 3, tag_name: "v1.2.0", draft: true },
       { id: 4, tag_name: "v1.2.0-rc.1", prerelease: true },
+      { id: 5, tag_name: "v2.0.0-rc.1" },
     ];
-    assert.equal(highestStable(releases, true).id, 1);
+    assert.equal(highestStable(releases).id, 1);
+  });
+
+  it("compares releases across tag formats", () => {
+    assert.equal(highestStable([{ id: 1, tag_name: "v1.0.0" }, { id: 2, tag_name: "1.1.0" }]).id, 2);
   });
 });

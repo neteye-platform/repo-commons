@@ -81,9 +81,7 @@ detect:
   - file: composer.json
     config:
       release-type: php
-  - file: pyproject.toml
-    config:
-      release-type: python
+  # No pyproject.toml rule: many projects take the version from the tag.
   - file: package.json
     config:
       release-type: node

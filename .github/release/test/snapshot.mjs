@@ -4,6 +4,7 @@
 // `npm run snapshot`.
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { isDeprecated } from "../lib/config.mjs";
 import {
   configSchema,
   getChangelogTypes,
@@ -16,9 +17,9 @@ export const SNAPSHOT = fileURLToPath(new URL("schema-snapshot.json", import.met
 
 export function snapshot() {
   const options = {};
-  for (const [key, property] of Object.entries(configSchema.properties).sort(([a], [b]) => a.localeCompare(b))) {
+  for (const key of Object.keys(configSchema.properties).sort()) {
     if (key !== "packages" && key !== "$schema") {
-      options[key] = /\[DEPRECATED\]/i.test(property.description ?? "") ? "deprecated" : "supported";
+      options[key] = isDeprecated(configSchema, key) ? "deprecated" : "supported";
     }
   }
   return {
