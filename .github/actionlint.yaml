@@ -1,5 +1,11 @@
-# actionlint does not support `concurrency.queue` yet: rhysd/actionlint#657
+# actionlint 1.7.12 does not support `concurrency.queue` (rhysd/actionlint#657)
+# nor the `job.workflow_*` context properties (rhysd/actionlint#757, fixed on
+# main but not released yet).
 paths:
   .github/workflows/build-docker-image.yaml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/release.yaml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+      - 'property "workflow_(repository|sha)" is not defined in object type'

@@ -1,0 +1,14 @@
+{
+  "name": "repo-commons-release",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "snapshot": "node test/snapshot.mjs"
+  },
+  "dependencies": {
+    "release-please": "17.12.1",
+    "semver": "7.8.6",
+    "yaml": "2.9.1"
+  }
+}

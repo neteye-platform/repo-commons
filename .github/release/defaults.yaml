@@ -1,0 +1,85 @@
+# Central release-please configuration (manifest config keys).
+# Layers, later wins: config, the first matching detect entry, maintenance
+# (non-default branches), then the repository .github/release-please.yaml
+# `config` and `maintenance` keys. Objects merge, lists and scalars replace,
+# null removes a key.
+
+config:
+  release-type: simple
+  initial-version: 0.1.0
+  include-v-in-tag: true
+  include-component-in-tag: false
+  bump-minor-pre-major: true
+  bump-patch-for-minor-pre-major: false
+  changelog-type: default
+  skip-changelog: true
+  # The workflow marks the highest stable release as latest.
+  make-latest: false
+  # Draft releases still get their tag, so the next run finds them.
+  force-tag-creation: true
+  # Every type releases except the hidden ones. Renovate gives pre-commit
+  # updates the `ci` type, so they do not release.
+  changelog-sections:
+    - type: feat
+      section: Features
+    - type: fix
+      section: Bug Fixes
+    - type: perf
+      section: Performance Improvements
+    - type: revert
+      section: Reverts
+    - type: chore
+      section: Miscellaneous Chores
+    - type: docs
+      section: Documentation
+    - type: style
+      section: Styles
+    - type: refactor
+      section: Code Refactoring
+    - type: test
+      section: Tests
+      hidden: true
+    - type: build
+      section: Build System
+    - type: ci
+      section: Continuous Integration
+      hidden: true
+
+maintenance:
+  versioning: always-bump-patch
+
+detect:
+  - file: .claude-plugin/plugin.json
+    config:
+      release-type: simple
+      extra-files:
+        - type: json
+          path: .claude-plugin/plugin.json
+          jsonpath: $.version
+  - file: galaxy.yml
+    config:
+      release-type: simple
+      extra-files:
+        - type: yaml
+          path: galaxy.yml
+          jsonpath: $.version
+  - file: Cargo.toml
+    config:
+      release-type: rust
+  - file: pom.xml
+    config:
+      release-type: maven
+      skip-snapshot: true
+  - file: go.mod
+    config:
+      release-type: go
+  - file: composer.json
+    config:
+      release-type: php
+  # No pyproject.toml rule: many projects take the version from the tag.
+  - file: package.json
+    config:
+      release-type: node
+  - file: Chart.yaml
+    config:
+      release-type: helm

@@ -33,12 +33,13 @@
 
   "packageRules": [
     {
-      "description": "Update pre-commit hooks every Monday from 00:00 to 04:00 UTC",
+      "description": "Update pre-commit hooks every Monday from 00:00 to 04:00 UTC, with a commit type that does not trigger a release",
       "matchManagers": ["pre-commit"],
       "groupName": "pre-commit hooks",
       "separateMajorMinor": false,
       "schedule": ["* 0-3 * * 1"],
-      "updateNotScheduled": false
+      "updateNotScheduled": false,
+      "semanticCommitType": "ci"
     }
   ],
 
