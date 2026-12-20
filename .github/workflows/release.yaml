@@ -30,17 +30,19 @@
 #                  the release is created as a draft and published only after
 #                  every glob matched a file and the files are uploaded. As in
 #                  bash, `*` and `**` skip hidden files: name them explicitly.
+#                  The tag exists while the release is a draft, so workflows
+#                  that the tag triggers start before the release is published.
 #   dry-run:       only log the release and the pull request that would be
 #                  created (default false).
 #
 # Outputs:
-#   release_created: "true" when this run created a release, also when an
-#                    earlier attempt of the run created it. It can be the
-#                    release of an earlier merge whose run failed, so use `sha`
-#                    for its commit. A resumed draft of another run does not
-#                    count. The caller gets the outputs only when every job of
-#                    this workflow is done: after a successful run the release
-#                    is published.
+#   release_created: "true" when the release is of the pushed commit, also
+#                    when an earlier run or attempt created it. It can also be
+#                    the release of an earlier merge whose run failed, so use
+#                    `sha` for its commit. A draft of an earlier merge that this
+#                    run only publishes does not count. The caller gets the
+#                    outputs only when every job of this workflow is done:
+#                    after a successful run the release is published.
 #   tag_name:        tag of that release.
 #   version:         version of that release.
 #   sha:             commit of that release.
@@ -74,7 +76,8 @@
 #     changed direct dependencies, from two Renovate extractions. The release
 #     pull request keeps the list that release-please writes. GitHub Actions,
 #     pre-commit hooks, files in .github/ and transitive dependencies are not
-#     listed; lock file maintenance gets one fixed row.
+#     listed; lock file maintenance gets one fixed row. The table does not
+#     block the publication. If its job fails, re-run it in the same run.
 #   - The jobs that create or publish releases or change the release pull
 #     request take a lock for the whole repository, so main and maintenance
 #     runs queue.
