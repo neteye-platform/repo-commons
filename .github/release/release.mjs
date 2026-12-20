@@ -50,8 +50,14 @@ function logger(warnings) {
   return {
     error: write("::error::"),
     warn: (...args) => {
-      warnings.push(args.map(String).join(" "));
-      write("::warning::")(...args);
+      const message = args.map(String).join(" ");
+      // Release types list optional files, such as version.txt of `simple`.
+      if (/^file \S+ did not exist$/.test(message)) {
+        write("")(message);
+        return;
+      }
+      warnings.push(message);
+      write("::warning::")(message);
     },
     info: write(""),
     debug,

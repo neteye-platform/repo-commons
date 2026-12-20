@@ -45,7 +45,7 @@ describe("publish", () => {
       return new Response("{}", { status: 201 });
     });
     const api = fakeApi(release);
-    await publish({ api, token: "t", releaseId: 7, assetsDir: dir });
+    await publish({ api, token: "t", releaseId: 7, assetsDir: dir, log: () => {} });
 
     assert.deepEqual(uploads, [".sig", "app.jar"]);
     assert.deepEqual(api.calls[1], ["DELETE", "/releases/assets/70", undefined]);
@@ -55,7 +55,9 @@ describe("publish", () => {
   it("leaves a published release alone", async (t) => {
     const fetch = t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 201 }));
     const api = fakeApi({ ...release, draft: false });
-    await publish({ api, token: "t", releaseId: 7, assetsDir: "/nonexistent" });
+    const messages = [];
+    await publish({ api, token: "t", releaseId: 7, assetsDir: "/nonexistent", log: (m) => messages.push(m) });
+    assert.match(messages[0], /already published/);
     assert.equal(fetch.mock.callCount(), 0);
     assert.ok(!api.calls.some(([m, , b]) => m === "DELETE" || b?.draft !== undefined));
   });

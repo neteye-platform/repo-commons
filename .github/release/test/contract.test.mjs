@@ -62,11 +62,7 @@ describe("release-please contract", () => {
 
     const result = await run({ token, repository, targetBranch: defaultBranch, defaultBranch, repoDir, dryRun: true });
     assert.ok(result.previous, `${repository} needs at least one release tag`);
-    // Release types list optional files; a missing one is expected.
-    assert.deepEqual(
-      result.warnings.filter((warning) => !/^file \S+ did not exist$/.test(warning)),
-      [],
-    );
+    assert.deepEqual(result.warnings, []);
     assert.equal(result.previous.tag, older.tag);
     // Without it the loops below check nothing.
     assert.equal(result.pullRequests.length, 1, `${repository} needs a release after ${older.tag}`);

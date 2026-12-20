@@ -8,10 +8,10 @@ import { client } from "./lib/github.mjs";
 import { syncLatest } from "./lib/releases.mjs";
 
 // By ID: several drafts can have the same tag.
-export async function publish({ api, token, releaseId, assetsDir }) {
+export async function publish({ api, token, releaseId, assetsDir, log = console.log }) {
   const release = (await api.request("GET", `/releases/${releaseId}`)).data;
   if (!release.draft) {
-    console.log(`::notice::Release ${release.tag_name} is already published.`);
+    log(`::notice::Release ${release.tag_name} is already published.`);
   } else {
     // Files of an earlier attempt can differ from this build.
     for (const asset of release.assets) {
@@ -33,14 +33,14 @@ export async function publish({ api, token, releaseId, assetsDir }) {
       if (!response.ok) {
         throw new Error(`upload of ${name}: ${response.status} ${await response.text()}`);
       }
-      console.log(`Uploaded ${name}.`);
+      log(`Uploaded ${name}.`);
     }
     // The latest release is set below, from all the releases.
     await api.request("PATCH", `/releases/${releaseId}`, { draft: false, make_latest: "false" });
-    console.log(`Published ${release.tag_name}: ${release.html_url}`);
+    log(`Published ${release.tag_name}: ${release.html_url}`);
   }
-  const best = await syncLatest(api);
-  console.log(`Latest release: ${best?.tag_name ?? "none"}`);
+  const best = await syncLatest(api, log);
+  log(`Latest release: ${best?.tag_name ?? "none"}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
