@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { collect, digest, diff, render, rewrite, sourceOf } from "../lib/deps.mjs";
+import { collect, diff, render, rewrite } from "../lib/deps.mjs";
 
 function report(packageFiles) {
   return { repositories: { local: { packageFiles } } };
@@ -97,11 +97,8 @@ describe("render", () => {
   });
 });
 
-const pullRequestBody = `:robot: I have created a release *beep* *boop*
----
-
-
-## [1.0.6](https://github.com/o/r/compare/v1.0.5...v1.0.6) (2026-12-18)
+// Release notes as release-please writes them on the GitHub release.
+const releaseNotes = `## [1.0.6](https://github.com/o/r/compare/v1.0.5...v1.0.6) (2026-12-18)
 
 
 ### Bug Fixes
@@ -112,9 +109,7 @@ const pullRequestBody = `:robot: I have created a release *beep* *boop*
 ### Miscellaneous Chores
 
 * **deps:** lock file maintenance ([#82](https://github.com/o/r/issues/82)) ([3333333](https://github.com/o/r/commit/3333333))
-
----
-This PR was generated with [Release Please](https://github.com/googleapis/release-please).`;
+`;
 
 describe("collect", () => {
   it("fails when the extraction failed", () => {
@@ -127,43 +122,30 @@ describe("collect", () => {
 });
 
 describe("rewrite", () => {
-  it("keeps the deps entries of breaking changes", () => {
-    const notes = "## 2.0.0\n\n### ⚠ BREAKING CHANGES\n\n* **deps:** drop Java 17\n\n### Bug Fixes\n\n* **deps:** update foo\n";
-    const body = rewrite(notes, rows, { pullRequest: false });
-    assert.match(body, /BREAKING CHANGES\n\n\* \*\*deps:\*\* drop Java 17/);
-    assert.doesNotMatch(body, /update foo/);
-  });
-
-  it("keeps the digest of the body that release-please wrote", () => {
-    const once = rewrite(pullRequestBody, rows, { pullRequest: true });
-    assert.equal(sourceOf(once), digest(pullRequestBody));
-    assert.equal(sourceOf(rewrite(once, rows, { pullRequest: true })), digest(pullRequestBody));
-  });
-
-  it("replaces the deps entries with the table before the footer", () => {
-    const body = rewrite(pullRequestBody, rows, { pullRequest: true });
+  it("replaces the deps entries with the table at the end", () => {
+    const body = rewrite(releaseNotes, rows);
     assert.doesNotMatch(body, /\*\*deps:\*\*/);
     assert.doesNotMatch(body, /Miscellaneous Chores/);
     assert.match(body, /### Bug Fixes\n\n\* \*\*api:\*\* handle empty pages/);
     assert.match(body, /\| `requests` \| 2\.32\.0 \| 2\.33\.1 \|/);
     assert.match(body, /\| Lock file maintenance \|/);
-    assert.match(body, /<!-- release-dependencies:end -->\n\n---\nThis PR was generated/);
-    assert.match(body, /^:robot: I have created a release \*beep\* \*boop\*\n---\n/);
+    assert.match(body, /<!-- release-dependencies:end -->\n$/);
+  });
+
+  it("keeps the deps entries of breaking changes", () => {
+    const notes = "## 2.0.0\n\n### ⚠ BREAKING CHANGES\n\n* **deps:** drop Java 17\n\n### Bug Fixes\n\n* **deps:** update foo\n";
+    const body = rewrite(notes, rows);
+    assert.match(body, /BREAKING CHANGES\n\n\* \*\*deps:\*\* drop Java 17/);
+    assert.doesNotMatch(body, /update foo/);
   });
 
   it("is idempotent and keeps the lock file maintenance row", () => {
-    const once = rewrite(pullRequestBody, rows, { pullRequest: true });
-    assert.equal(rewrite(once, rows, { pullRequest: true }), once);
-  });
-
-  it("appends the table to release notes", () => {
-    const notes = pullRequestBody.split("\n---\n")[1];
-    const body = rewrite(notes, rows, { pullRequest: false });
-    assert.match(body, /<!-- release-dependencies:end -->\n$/);
+    const once = rewrite(releaseNotes, rows);
+    assert.equal(rewrite(once, rows), once);
   });
 
   it("keeps the entries when there is nothing to show", () => {
     const notes = "## 1.0.6\n\n### Bug Fixes\n\n* **deps:** update foo\n";
-    assert.equal(rewrite(notes, [], { pullRequest: false }), notes);
+    assert.equal(rewrite(notes, []), notes);
   });
 });

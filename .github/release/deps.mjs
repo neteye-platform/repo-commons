@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes the dependency table into the release pull request or the release.
+// Writes the dependency table into the release notes.
 // See .github/workflows/release.yaml for the inputs.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -37,25 +37,15 @@ export function extract(repoDir, ref, workDir, readToken) {
   return collect(JSON.parse(readFileSync(report, "utf8")));
 }
 
-export async function run({ token, readToken, repository, repoDir, baseRef, headRef, pullRequest, releaseId, apiUrl }) {
-  if (!pullRequest === !releaseId) {
-    throw new Error("set exactly one of PR_NUMBER and RELEASE_ID");
-  }
-  if (releaseId && !headRef) {
-    throw new Error("missing HEAD_REF");
-  }
-  for (const [name, value] of Object.entries({ token, readToken, repository, repoDir, baseRef })) {
+export async function run({ token, readToken, repository, repoDir, baseRef, headRef, releaseId, apiUrl }) {
+  for (const [name, value] of Object.entries({ token, readToken, repository, repoDir, baseRef, headRef, releaseId })) {
     if (!value) {
       throw new Error(`missing ${name}`);
     }
   }
-  const api = client({ token, repository, apiUrl });
-  const path = pullRequest ? `/pulls/${pullRequest}` : `/releases/${releaseId}`;
-  const before = (await api.request("GET", path)).data;
   // The release commit sits on the branch state it releases, and it changes
   // only the versions, such as the project's own Maven modules.
-  const head = `${pullRequest ? before.head.sha : headRef}^`;
-
+  const head = `${headRef}^`;
   const workDir = mkdtempSync(join(tmpdir(), "release-deps-"));
   const rows = diff(extract(repoDir, baseRef, workDir, readToken), extract(repoDir, head, workDir, readToken));
   console.log(`Dependencies changed from ${baseRef} to ${head}: ${rows.length}`);
@@ -63,17 +53,14 @@ export async function run({ token, readToken, repository, repoDir, baseRef, head
     console.log(`  ${row.name}: ${row.from || "-"} -> ${row.to || "-"}`);
   }
 
-  // A new head comes from a push, and the run of that push writes its table.
-  // An edited body only gets the table again.
-  const current = (await api.request("GET", path)).data;
-  if (current.head?.sha !== before.head?.sha) {
-    console.log(`::notice::${path} has a new head; the run of that push writes the table.`);
-    return { rows, body: current.body };
-  }
-  const body = rewrite(current.body ?? "", rows, { pullRequest: Boolean(pullRequest) });
-  if (body !== (current.body ?? "")) {
+  // Read after the extraction, so an edit made meanwhile is kept.
+  const api = client({ token, repository, apiUrl });
+  const path = `/releases/${releaseId}`;
+  const current = (await api.request("GET", path)).data.body ?? "";
+  const body = rewrite(current, rows);
+  if (body !== current) {
     await api.request("PATCH", path, { body });
-    console.log(`Updated the dependency table of ${pullRequest ? `#${pullRequest}` : `release ${releaseId}`}.`);
+    console.log(`Updated the dependency table of release ${releaseId}.`);
   }
   return { rows, body };
 }
@@ -87,7 +74,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     repoDir: env("REPO_DIR"),
     baseRef: env("BASE_REF"),
     headRef: env("HEAD_REF"),
-    pullRequest: env("PR_NUMBER"),
     releaseId: env("RELEASE_ID"),
     apiUrl: env("GITHUB_API_URL"),
   });

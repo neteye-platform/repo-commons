@@ -1,12 +1,11 @@
 // Builds the dependency table of a release from two Renovate extract reports.
 // Node built-ins only: it runs in the Renovate container.
-import { createHash } from "node:crypto";
 
 export const EXCLUDED_MANAGERS = ["github-actions", "pre-commit", "renovate-config"];
 export const EXCLUDED_PATHS = [".github/"];
-const START = "<!-- release-dependencies:start";
+const START = "<!-- release-dependencies:start -->";
 const END = "<!-- release-dependencies:end -->";
-const BLOCK = new RegExp(`\\n*${START}(?: source=(\\w+))? -->[\\s\\S]*?${END}\\n*`, "g");
+const BLOCK = new RegExp(`\\n*${START}[\\s\\S]*?${END}\\n*`, "g");
 const DEPS_LINE = /^\* \*\*deps:\*\* .*$/gm;
 const BREAKING = /^### ⚠ BREAKING CHANGES/;
 const LOCK_FILE_MAINTENANCE = /^\* \*\*deps:\*\* lock file maintenance\b/im;
@@ -87,15 +86,6 @@ function dropEmptySections(text) {
   return text.replace(/^### .+\n+(?=### |## |---|$(?![\s\S]))/gm, "");
 }
 
-export function digest(text) {
-  return createHash("sha256").update(text).digest("hex").slice(0, 16);
-}
-
-// The digest of the body that release-please wrote, kept in the table marker.
-export function sourceOf(body) {
-  return new RegExp(BLOCK.source).exec(body)?.[1];
-}
-
 // Breaking changes keep their `deps` entries: the table does not show them.
 function dropDepsLines(text) {
   return text
@@ -104,22 +94,15 @@ function dropDepsLines(text) {
     .join("");
 }
 
-// Replaces the `deps` scoped entries of release notes with the table. In a
-// pull request body the table goes before the release-please footer.
-export function rewrite(body, rows, { pullRequest }) {
+// Replaces the `deps` scoped entries of release notes with the table.
+export function rewrite(body, rows) {
   // A body rewritten before has the entry only in the table.
   const lockFileMaintenance = LOCK_FILE_MAINTENANCE.test(body) || body.includes("| Lock file maintenance |");
-  const source = sourceOf(body) ?? digest(body);
   let text = body.replace(BLOCK, "\n\n");
   const table = render(rows, lockFileMaintenance);
   if (!table) {
     return text;
   }
   text = dropEmptySections(dropDepsLines(text).replace(/\n{3,}/g, "\n\n"));
-  const block = `${START} source=${source} -->\n${table}\n${END}`;
-  const footer = pullRequest ? text.lastIndexOf("\n---\n") : -1;
-  if (footer === -1) {
-    return `${text.trimEnd()}\n\n${block}\n`;
-  }
-  return `${text.slice(0, footer).trimEnd()}\n\n${block}\n${text.slice(footer)}`;
+  return `${text.trimEnd()}\n\n${START}\n${table}\n${END}\n`;
 }

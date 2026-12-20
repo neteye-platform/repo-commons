@@ -30,8 +30,7 @@ describe("release-please contract", () => {
       assert.equal(typeof Errors[error], "function", error);
     }
     assert.equal(typeof Manifest.fromManifest, "function");
-    const methods = ["buildReleases", "buildPullRequests", "createReleases", "createPullRequests", "maybeUpdateExistingPullRequest"];
-    for (const method of methods) {
+    for (const method of ["buildReleases", "buildPullRequests", "createReleases", "createPullRequests"]) {
       assert.equal(typeof Manifest.prototype[method], "function", method);
     }
   });

@@ -38,7 +38,8 @@
 #                    re-run. A resumed draft of an older commit does not count.
 #   tag_name:        tag of that release.
 #   version:         version of that release.
-#   pr_number:       number of the open release pull request, if any.
+#   pr_number:       number of the release pull request that this run opened
+#                    or updated, if any.
 #
 # Behaviour:
 #   - The release-please configuration is .github/release/defaults.yaml of this
@@ -63,12 +64,14 @@
 #     `Release-As: x.y.z` footer to choose the version.
 #   - The highest stable release is marked as latest, so a maintenance release
 #     never replaces it.
-#   - The `deps` entries of the release notes become a table of the changed
-#     direct dependencies, from two Renovate extractions. GitHub Actions,
+#   - The `deps` entries of the GitHub release notes become a table of the
+#     changed direct dependencies, from two Renovate extractions. The release
+#     pull request keeps the list that release-please writes. GitHub Actions,
 #     pre-commit hooks, files in .github/ and transitive dependencies are not
 #     listed; lock file maintenance gets one fixed row.
-#   - The jobs that change the releases or the release pull request take a
-#     lock for the whole repository, so main and maintenance runs queue.
+#   - The jobs that create or publish releases or change the release pull
+#     request take a lock for the whole repository, so main and maintenance
+#     runs queue.
 #   - The build runs in a job without the App token. The files go to the
 #     publish job as a workflow artifact.
 #   - A draft of the App left by a failed run is built, uploaded and published
@@ -112,7 +115,7 @@ on:
         description: "Version of the created release."
         value: ${{ jobs.release-please.outputs.release_created == 'true' && jobs.release-please.outputs.version || '' }}
       pr_number:
-        description: "Number of the open release pull request."
+        description: "Number of the release pull request that this run opened or updated."
         value: ${{ jobs.release-please.outputs.pr_number }}
 
 permissions:
@@ -136,7 +139,6 @@ jobs:
       draft: ${{ steps.release.outputs.draft }}
       previous_tag: ${{ steps.release.outputs.previous_tag }}
       pr_number: ${{ steps.release.outputs.pr_number }}
-      pr_base_tag: ${{ steps.release.outputs.pr_base_tag }}
     steps:
       - name: Check inputs
         id: inputs
@@ -210,18 +212,12 @@ jobs:
   dependencies:
     name: Dependency Table
     needs: release-please
+    # Only this job writes the release notes, so it needs no lock.
     if: >-
-      !cancelled() && !inputs.dry-run && (
-        (needs.release-please.outputs.pr_number != '' && needs.release-please.outputs.pr_base_tag != '') ||
-        (needs.release-please.outputs.release_id != '' && needs.release-please.outputs.previous_tag != '')
-      )
+      !cancelled() && !inputs.dry-run &&
+      needs.release-please.outputs.release_id != '' && needs.release-please.outputs.previous_tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # A release-please run in between would update the body that this job writes.
-    concurrency:
-      group: release-${{ github.repository }}
-      cancel-in-progress: false
-      queue: max
     # The workspace belongs to the runner user, not to the image user. In a
     # container github.workspace is the host path, so paths are relative.
     container:
@@ -235,7 +231,6 @@ jobs:
           client-id: ${{ vars.NETEYE_APP_CLIENT_ID }}
           private-key: ${{ secrets.NETEYE_APP_PRIVATE_KEY }}
           permission-contents: write
-          permission-pull-requests: write
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -254,7 +249,6 @@ jobs:
           persist-credentials: false
 
       - name: Update the release notes
-        if: needs.release-please.outputs.release_id != '' && needs.release-please.outputs.previous_tag != ''
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
           READ_TOKEN: ${{ github.token }}
@@ -262,16 +256,6 @@ jobs:
           BASE_REF: ${{ needs.release-please.outputs.previous_tag }}
           HEAD_REF: ${{ needs.release-please.outputs.tag_name }}
           RELEASE_ID: ${{ needs.release-please.outputs.release_id }}
-        run: node repo-commons/.github/release/deps.mjs
-
-      - name: Update the release pull request
-        if: ${{ !cancelled() && needs.release-please.outputs.pr_number != '' && needs.release-please.outputs.pr_base_tag != '' }}
-        env:
-          GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
-          READ_TOKEN: ${{ github.token }}
-          REPO_DIR: repository
-          BASE_REF: ${{ needs.release-please.outputs.pr_base_tag }}
-          PR_NUMBER: ${{ needs.release-please.outputs.pr_number }}
         run: node repo-commons/.github/release/deps.mjs
 
   # The build runs in its own job without the App token, so the build code

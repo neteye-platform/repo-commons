@@ -16,10 +16,9 @@ import {
   setLogger,
 } from "release-please";
 import { OVERRIDE_PATH, buildConfig, merge, readOverride, readYaml, toManifestConfig, validate } from "./lib/config.mjs";
-import { digest, sourceOf } from "./lib/deps.mjs";
 import { client } from "./lib/github.mjs";
 import { pickRelease, syncLatest } from "./lib/releases.mjs";
-import { currentRelease, highestBelow, highestTag, reachableTags, versionOf } from "./lib/versions.mjs";
+import { currentRelease, highestBelow, reachableTags, versionOf } from "./lib/versions.mjs";
 
 // Virtual: release-please asks for it and gets the merged configuration.
 const CONFIG_FILE = "release-please-config.json";
@@ -87,21 +86,6 @@ function serveFiles(github, config, previous) {
       return { sha: "", content: Buffer.from(text).toString("base64"), parsedContent: text, mode: "100644" };
     }
   };
-}
-
-// release-please updates the release pull request when its body changed, and
-// the dependency table always changes it. The table keeps the digest of the
-// body that release-please wrote, so an unchanged body is not pushed again.
-function keepDependencyTable(manifest) {
-  const update = manifest.maybeUpdateExistingPullRequest.bind(manifest);
-  manifest.maybeUpdateExistingPullRequest = async (existing, pullRequest) => {
-    if (sourceOf(existing.body) === digest(pullRequest.body.toString())) {
-      console.log(`Release pull request #${existing.number} remained the same.`);
-      return undefined;
-    }
-    return update(existing, pullRequest);
-  };
-  return manifest;
 }
 
 export async function run({
@@ -214,13 +198,12 @@ export async function run({
   }
 
   await syncLatest(api);
-  const pullRequest = (await keepDependencyTable(await manifest()).createPullRequests()).find((pr) => pr?.number > 0);
+  const pullRequest = (await (await manifest()).createPullRequests()).find((pr) => pr?.number > 0);
   if (pullRequest) {
     console.log(`Release pull request: #${pullRequest.number}`);
   }
   output({
     pr_number: String(pullRequest?.number ?? ""),
-    pr_base_tag: highestTag([previous?.tag, version && release.tag_name].filter(Boolean), includeV)?.tag ?? "",
   });
   return { config, previous, warnings };
 }
