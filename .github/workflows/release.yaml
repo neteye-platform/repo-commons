@@ -34,10 +34,16 @@
 #                  created (default false).
 #
 # Outputs:
-#   release_created: "true" when the pushed commit is a release, also on a
-#                    re-run. A resumed draft of an older commit does not count.
+#   release_created: "true" when this run created a release, also when an
+#                    earlier attempt of the run created it. It can be the
+#                    release of an earlier merge whose run failed, so use `sha`
+#                    for its commit. A resumed draft of another run does not
+#                    count. The caller gets the outputs only when every job of
+#                    this workflow is done: after a successful run the release
+#                    is published.
 #   tag_name:        tag of that release.
 #   version:         version of that release.
+#   sha:             commit of that release.
 #   pr_number:       number of the release pull request that this run opened
 #                    or updated, if any.
 #
@@ -114,6 +120,9 @@ on:
       version:
         description: "Version of the created release."
         value: ${{ jobs.release-please.outputs.release_created == 'true' && jobs.release-please.outputs.version || '' }}
+      sha:
+        description: "Commit of the created release."
+        value: ${{ jobs.release-please.outputs.release_created == 'true' && jobs.release-please.outputs.sha || '' }}
       pr_number:
         description: "Number of the release pull request that this run opened or updated."
         value: ${{ jobs.release-please.outputs.pr_number }}
@@ -135,6 +144,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
       release_id: ${{ steps.release.outputs.release_id }}
       draft: ${{ steps.release.outputs.draft }}
       previous_tag: ${{ steps.release.outputs.previous_tag }}

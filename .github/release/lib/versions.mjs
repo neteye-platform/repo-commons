@@ -21,10 +21,10 @@ export function highestTag(tags, includeV) {
   return best;
 }
 
-// Only tags reachable from HEAD count, so a maintenance branch never sees the
-// versions of the other branches.
-export function reachableTags(repoDir) {
-  const output = execFileSync("git", ["-C", repoDir, "tag", "--merged", "HEAD"], { encoding: "utf8" });
+// Only tags reachable from the commit count, so a maintenance branch never
+// sees the versions of the other branches.
+export function reachableTags(repoDir, commit = "HEAD") {
+  const output = execFileSync("git", ["-C", repoDir, "tag", "--merged", commit], { encoding: "utf8" });
   return output.split("\n").filter(Boolean);
 }
 

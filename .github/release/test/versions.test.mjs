@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { highestStable, pickRelease } from "../lib/releases.mjs";
-import { currentRelease, highestTag } from "../lib/versions.mjs";
+import { currentRelease, highestTag, reachableTags } from "../lib/versions.mjs";
 
 describe("highestTag", () => {
   it("compares semantic versions, not strings", () => {
@@ -52,6 +52,8 @@ describe("currentRelease", () => {
     assert.equal(currentRelease(dir, true).tag, "v1.1.0");
     git("switch", "-q", "maint-1");
     assert.equal(currentRelease(dir, true).tag, "v1.0.1");
+    // The history of a release commit, not of the checkout.
+    assert.deepEqual(reachableTags(dir, "v1.1.0").sort(), ["v1.0.0", "v1.1.0"]);
   });
 });
 

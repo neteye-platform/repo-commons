@@ -184,6 +184,16 @@ export async function run({
     const state = release.draft ? "draft" : "published";
     console.log(`${found.own ? "Release" : "Unpublished draft"} ${release.tag_name} (${state}): ${release.html_url}`);
   }
+  // From the history of the release commit, so a later merge into the branch
+  // does not change the baseline of its dependency table.
+  let previousTag = "";
+  if (version) {
+    try {
+      previousTag = highestBelow(reachableTags(repoDir, release.target_commitish), version, includeV)?.tag ?? "";
+    } catch {
+      console.log(`::warning::Commit ${release.target_commitish} of ${release.tag_name} is not in the clone; no dependency table.`);
+    }
+  }
   // Written now, so a failure in the pull request step still publishes the release.
   output({
     release_created: String(Boolean(found?.own)),
@@ -191,7 +201,8 @@ export async function run({
     version: version ?? "",
     release_id: String(release?.id ?? ""),
     draft: String(Boolean(release?.draft)),
-    previous_tag: (version && highestBelow(reachableTags(repoDir), version, includeV)?.tag) || "",
+    sha: release?.target_commitish ?? "",
+    previous_tag: previousTag,
   });
   if (failure) {
     throw failure;
