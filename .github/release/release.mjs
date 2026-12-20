@@ -184,12 +184,13 @@ export async function run({
     const state = release.draft ? "draft" : "published";
     console.log(`${found.own ? "Release" : "Unpublished draft"} ${release.tag_name} (${state}): ${release.html_url}`);
   }
-  // From the history of the release commit, so a later merge into the branch
-  // does not change the baseline of its dependency table.
+  // From the history and the tag format of the release, so a later merge or a
+  // recovery from another branch does not change the baseline of its table.
   let previousTag = "";
   if (version) {
+    const releaseIncludeV = release.tag_name.startsWith("v");
     try {
-      previousTag = highestBelow(reachableTags(repoDir, release.target_commitish), version, includeV)?.tag ?? "";
+      previousTag = highestBelow(reachableTags(repoDir, release.target_commitish), version, releaseIncludeV)?.tag ?? "";
     } catch {
       console.log(`::warning::Commit ${release.target_commitish} of ${release.tag_name} is not in the clone; no dependency table.`);
     }

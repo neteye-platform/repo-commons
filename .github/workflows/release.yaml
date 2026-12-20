@@ -115,7 +115,7 @@ on:
         default: false
     outputs:
       release_created:
-        description: "\"true\" when this run created a release."
+        description: "\"true\" when the release is of the pushed commit or of an earlier merge whose run failed; see the header."
         value: ${{ jobs.release-please.outputs.release_created }}
       tag_name:
         description: "Tag of the created release."
